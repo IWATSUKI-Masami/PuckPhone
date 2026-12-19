@@ -38,10 +38,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var phone: PhoneScreenView
     private var session: Session? = null
     private var phonePanel: PanelEntity? = null
+    private var spacePanel: PanelEntity? = null
+    private lateinit var spaceScreen: SpaceScreenView
     private var embeddedPanel: ActivityPanelEntity? = null
     private var swaying = true
     private val startNanos = System.nanoTime()
-    private val appLink by lazy { PhoneAppConnection(this, ::log) }
+    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen) }
     private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         phone = PhoneScreenView(this, PHONE_WIDTH_PX, PHONE_HEIGHT_PX, appLink, ::log)
+        spaceScreen = SpaceScreenView(this, appLink)
         setContentView(buildControls())
         lifecycleScope.launch { startSession() }
     }
@@ -94,7 +97,30 @@ class MainActivity : ComponentActivity() {
             parent = s.scene.activitySpace,
         )
         log("phone panel created")
+        spacePanel = PanelEntity.create(
+            session = s,
+            view = spaceScreen,
+            pixelDimensions = IntSize2d(SPACE_DEFAULT_PX.first, SPACE_DEFAULT_PX.second),
+            name = "space",
+            pose = Pose(SPACE_HOME),
+            parent = s.scene.activitySpace,
+        ).also { it.setEnabled(false) }
         appLink.connect()
+    }
+
+    /** The app chosen has a space screen of this size in px (null: none): show it in space, or hide the panel. */
+    private fun showSpaceScreen(size: Pair<Int, Int>?) {
+        val panel = spacePanel ?: return log("space: no panel yet")
+        if (size == null) {
+            panel.setEnabled(false)
+            return
+        }
+        val (w, h) = size
+        panel.sizeInPixels = IntSize2d(w, h)
+        panel.size = FloatSize2d(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M)
+        panel.setEnabled(true)
+        log("space: ${w}x$h px, %.2f x %.2f m".format(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M))
+        spaceScreen.attachIfReady()
     }
 
     /** Test 2: move the panel a little every frame (later: follow the tracked puck). */
@@ -198,5 +224,11 @@ class MainActivity : ComponentActivity() {
         private const val PHONE_HEIGHT_M = 0.262f
         private val PHONE_HOME = Vector3(-0.25f, -0.05f, -0.7f)
         private const val SWAY_M = 0.08f
+
+        // The space screen: ahead, a little to the right of the puck screen and slightly below the eyes
+        private val SPACE_HOME = Vector3(0.12f, 0.0f, -1.1f)
+        private val SPACE_DEFAULT_PX = 1280 to 720
+        /** 1280 px wide is 0.8 m, about 40° at 1.1 m: inside AURA's field of view. */
+        private const val SPACE_PX_PER_M = 1600f
     }
 }

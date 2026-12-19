@@ -25,17 +25,33 @@ interface GravityListener {
 }
 
 /**
- * The app's side of the PuckPhone protocol: draws [createScreen] into the host's window with
+ * A PuckPhone app: the screen on the puck, and optionally a larger one in space. Both are made by
+ * the same object, so they can share the app's state (the memo's text, the game).
+ */
+interface PuckPhoneApp {
+    /** The screen on the puck; it gets the trackpad's touches. */
+    fun createScreen(context: Context): View
+
+    /** The screen in space, or null for none. Its size is declared in the service's meta-data. */
+    fun createSpaceScreen(context: Context): View? = null
+
+    /** The space screen was taken down; drop any reference to it. */
+    fun onSpaceScreenGone() = Unit
+}
+
+/**
+ * The app's side of the PuckPhone protocol: draws [app]'s screens into the host's windows with
  * SurfaceControlViewHost and passes on the touches and the tilt the host sends.
  * A PuckPhone app is a service with the action [P.ACTION] that extends this class.
  */
 abstract class PuckPhoneAppService : Service() {
 
-    private var viewHost: SurfaceControlViewHost? = null
-    private var screen: View? = null
+    protected abstract val app: PuckPhoneApp
 
-    /** The app's phone screen; it fills the size the host asks for. */
-    protected abstract fun createScreen(context: Context): View
+    private class Shown(val host: SurfaceControlViewHost, val view: View)
+
+    /** By role: [P.ROLE_PUCK], [P.ROLE_SPACE]. */
+    private val shown = mutableMapOf<Int, Shown>()
 
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
@@ -43,7 +59,7 @@ abstract class PuckPhoneAppService : Service() {
                 P.MSG_ATTACH -> attach(msg.data, msg.replyTo)
                 P.MSG_TOUCH -> touch(msg.data)
                 P.MSG_GRAVITY -> gravity(msg.data)
-                P.MSG_DETACH -> detach()
+                P.MSG_DETACH -> detach(msg.data.getInt(P.KEY_ROLE, P.ROLE_PUCK))
                 else -> super.handleMessage(msg)
             }
         }
@@ -53,53 +69,64 @@ abstract class PuckPhoneAppService : Service() {
     override fun onBind(intent: Intent): IBinder = messenger.binder
 
     override fun onDestroy() {
-        detach()
+        shown.keys.toList().forEach(::detach)
         super.onDestroy()
     }
 
     private fun attach(data: Bundle, replyTo: Messenger?) {
+        val role = data.getInt(P.KEY_ROLE, P.ROLE_PUCK)
         val hostToken = data.getBinder(P.KEY_HOST_TOKEN)
         val display = getSystemService(DisplayManager::class.java).getDisplay(data.getInt(P.KEY_DISPLAY_ID))
         val width = data.getInt(P.KEY_WIDTH)
         val height = data.getInt(P.KEY_HEIGHT)
         if (hostToken == null || display == null || replyTo == null || width <= 0 || height <= 0) {
-            Log.w(TAG, "attach: bad request token=$hostToken display=$display size=${width}x$height")
+            Log.w(TAG, "attach: bad request role=$role token=$hostToken display=$display size=${width}x$height")
             return
         }
-        detach()
-        val view = createScreen(this)
+        detach(role)
+        val view = when (role) {
+            P.ROLE_PUCK -> app.createScreen(this)
+            P.ROLE_SPACE -> app.createSpaceScreen(this)
+            else -> null
+        }
+        if (view == null) {
+            Log.w(TAG, "attach: no screen for role $role")
+            return
+        }
         val host = SurfaceControlViewHost(this, display, hostToken)
         host.setView(view, width, height)
-        viewHost = host
-        screen = view
+        shown[role] = Shown(host, view)
         val reply = Message.obtain(null, P.MSG_SURFACE_PACKAGE).apply {
-            this.data = Bundle().apply { putParcelable(P.KEY_SURFACE_PACKAGE, host.surfacePackage) }
+            this.data = Bundle().apply {
+                putParcelable(P.KEY_SURFACE_PACKAGE, host.surfacePackage)
+                putInt(P.KEY_ROLE, role)
+            }
         }
         try {
             replyTo.send(reply)
         } catch (e: RemoteException) {
             Log.w(TAG, "attach: the host is gone", e)
-            detach()
+            detach(role)
             return
         }
-        Log.i(TAG, "${javaClass.simpleName}: attached ${width}x$height on display ${display.displayId}")
+        Log.i(TAG, "${javaClass.simpleName}: attached role $role ${width}x$height on display ${display.displayId}")
     }
 
     private fun touch(data: Bundle) {
         val event = data.getParcelable(P.KEY_EVENT, MotionEvent::class.java) ?: return
-        screen?.dispatchTouchEvent(event)
+        shown[P.ROLE_PUCK]?.view?.dispatchTouchEvent(event)
         event.recycle()
     }
 
     private fun gravity(data: Bundle) {
         val g = data.getFloatArray(P.KEY_GRAVITY)?.takeIf { it.size == 3 } ?: return
-        (screen as? GravityListener)?.onGravity(Vec3(g[0], g[1], g[2]))
+        val v = Vec3(g[0], g[1], g[2])
+        shown.values.forEach { (it.view as? GravityListener)?.onGravity(v) }
     }
 
-    private fun detach() {
-        viewHost?.release()
-        viewHost = null
-        screen = null
+    private fun detach(role: Int) {
+        shown.remove(role)?.host?.release()
+        if (role == P.ROLE_SPACE) app.onSpaceScreenGone()
     }
 
     private companion object {

@@ -30,6 +30,10 @@
             <intent-filter>
                 <action android:name="jp.smdlab.puckphone.PHONE_APP" />
             </intent-filter>
+            <!-- The typed text, large in space -->
+            <meta-data
+                android:name="jp.smdlab.puckphone.SPACE_SCREEN"
+                android:value="1280x720" />
         </service>
     </application>
 </manifest>

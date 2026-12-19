@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -18,52 +20,47 @@ import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
 
 /**
  * The host's side of the PuckPhone protocol: binds one of the installed PuckPhone apps, asks it to
- * draw into the phone screen's SurfaceView and forwards trackpad touches and the puck's tilt to it.
+ * draw into the puck screen's SurfaceView (and the space panel's, if the app has a space screen)
+ * and forwards trackpad touches and the puck's tilt to it.
+ *
+ * @param onSpaceScreen called when an app is chosen, with its space screen's size in px, or null
+ *   when it has none: the host shows, sizes or hides its space panel accordingly.
  */
 class PhoneAppConnection(
     private val context: Context,
     private val log: (String) -> Unit,
+    private val onSpaceScreen: (size: Pair<Int, Int>?) -> Unit = {},
 ) {
+    /** One of the app's screens and the SurfaceView it is drawn into. */
+    private class Slot(val role: Int) {
+        var surface: SurfaceView? = null
+        /** The size last asked of the app, so a repeated surfaceChanged does not ask again. */
+        var requestedSize: Pair<Int, Int>? = null
+        /** The attach request a reply must answer; older replies are dropped. */
+        var generation = 0
+        var shownPackage: SurfacePackage? = null
+        var isShown = false
+    }
+
+    private val slots = mapOf(P.ROLE_PUCK to Slot(P.ROLE_PUCK), P.ROLE_SPACE to Slot(P.ROLE_SPACE))
+    private val puck get() = slots.getValue(P.ROLE_PUCK)
+    private var generations = 0
+
     private var remote: Messenger? = null
     private var bound = false
     private var appIndex = 0
-    private var pendingSurface: SurfaceView? = null
-    private var shownIn: SurfaceView? = null
-    private var shownPackage: SurfacePackage? = null
-    /** Counts attach requests; a reply to an older one (an app switched away from) is dropped. */
-    private var generation = 0
-
-    /** A reply channel for one attach request. */
-    private fun repliesFor(requested: Int) = Messenger(Handler(Looper.getMainLooper()) { msg ->
-        if (msg.what == P.MSG_SURFACE_PACKAGE) onSurfacePackage(msg, requested)
-        true
-    })
-
-    private fun onSurfacePackage(msg: Message, requested: Int) {
-        val pkg = msg.data.getParcelable(P.KEY_SURFACE_PACKAGE, SurfacePackage::class.java)
-        if (requested != generation) {
-            pkg?.release()
-            return log("app: dropped a reply from an app no longer shown")
-        }
-        val target = pendingSurface
-        if (pkg == null || target == null) return log("app: surface package missing")
-        target.setChildSurfacePackage(pkg)
-        shownPackage?.release()
-        shownPackage = pkg
-        shownIn = target
-        log("app: surface package shown")
-    }
+    private var spaceSize: Pair<Int, Int>? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             remote = Messenger(service)
             log("app: connected ${name.flattenToShortString()}")
-            pendingSurface?.let(::attach)
+            slots.values.forEach { slot -> slot.surface?.let { attach(slot.role, it) } }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             remote = null
-            shownIn = null
+            slots.values.forEach(::forget)
             log("app: disconnected")
         }
     }
@@ -73,60 +70,77 @@ class PhoneAppConnection(
         log("app: ${found.size} PuckPhone app(s) installed: ${found.joinToString { it.name.substringAfterLast('.') }}")
         if (found.isEmpty()) return
         val info = found[appIndex.mod(found.size)]
+        spaceSize = P.parseSize(info.metaData?.getString(P.META_SPACE_SCREEN))
+        log("app: ${info.name.substringAfterLast('.')} space screen = ${spaceSize ?: "none"}")
+        onSpaceScreen(spaceSize)
         val intent = Intent(P.ACTION).setClassName(info.packageName, info.name)
         // Even a bind that returns false must be unbound, so it counts as bound here
         val ok = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         bound = true
         log("app: bind ${info.name.substringAfterLast('.')} = $ok")
+        if (!ok) onSpaceScreen(null) // nothing will draw there
     }
 
     fun disconnect() {
-        if (remote != null) send(Message.obtain(null, P.MSG_DETACH))
+        if (remote != null) slots.keys.forEach { sendDetach(it) }
         if (bound) context.unbindService(connection)
         bound = false
         remote = null
-        shownIn = null
-        generation++
+        slots.values.forEach(::forget)
     }
 
-    /** Shows the next installed PuckPhone app on the phone screen. */
+    /** Shows the next installed PuckPhone app. */
     fun switchToNext() {
         disconnect()
         appIndex++
-        connect() // onServiceConnected attaches it to the surface that is still there
+        connect() // onServiceConnected attaches it to the surfaces that are still there
     }
 
-    private fun installedApps() = context.packageManager.queryIntentServices(Intent(P.ACTION), 0)
-        .mapNotNull { it.serviceInfo }
-        .sortedBy { it.name }
+    private fun installedApps(): List<ServiceInfo> =
+        context.packageManager.queryIntentServices(Intent(P.ACTION), PackageManager.GET_META_DATA)
+            .mapNotNull { it.serviceInfo }
+            .sortedBy { it.name }
 
-    /** Called when the phone screen's surface exists; sends the request once the app is bound. */
-    fun attach(surface: SurfaceView) {
-        pendingSurface = surface
+    /**
+     * Called when a screen's surface exists or changes size; asks the app to draw into it once the
+     * app is bound. A space surface is used only when the app has a space screen.
+     */
+    fun attach(role: Int, surface: SurfaceView) {
+        val slot = slots[role] ?: return
+        slot.surface = surface
+        if (role == P.ROLE_SPACE && spaceSize == null) return
         val token = surface.hostToken
         val display = surface.display
-        if (remote == null || token == null || display == null) return
+        val size = surface.width to surface.height
+        if (remote == null || token == null || display == null || size.first <= 0 || size.second <= 0) return
+        if (size == slot.requestedSize) return
+        slot.requestedSize = size
+        slot.generation = ++generations
         val msg = Message.obtain(null, P.MSG_ATTACH).apply {
-            replyTo = repliesFor(++generation)
+            replyTo = repliesFor(slot, slot.generation)
             data = Bundle().apply {
                 putBinder(P.KEY_HOST_TOKEN, token)
                 putInt(P.KEY_DISPLAY_ID, display.displayId)
-                putInt(P.KEY_WIDTH, surface.width)
-                putInt(P.KEY_HEIGHT, surface.height)
+                putInt(P.KEY_WIDTH, size.first)
+                putInt(P.KEY_HEIGHT, size.second)
+                putInt(P.KEY_ROLE, role)
             }
         }
-        log("app: attach ${surface.width}x${surface.height} display=${display.displayId}")
-        send(msg)
+        log("app: attach role $role ${size.first}x${size.second} display=${display.displayId}")
+        // A request that could not be sent is asked again at the next surface change
+        if (!send(msg)) slot.requestedSize = null
     }
 
-    fun detach() {
-        shownIn = null
-        generation++
-        if (remote != null) send(Message.obtain(null, P.MSG_DETACH))
+    /** Called when a screen's surface goes away. */
+    fun detach(role: Int) {
+        val slot = slots[role] ?: return
+        slot.surface = null
+        forget(slot)
+        if (remote != null) sendDetach(role)
     }
 
     fun sendTouch(event: MotionEvent) {
-        if (shownIn == null) return
+        if (!puck.isShown) return
         val msg = Message.obtain(null, P.MSG_TOUCH).apply {
             data = Bundle().apply { putParcelable(P.KEY_EVENT, event) }
         }
@@ -135,18 +149,56 @@ class PhoneAppConnection(
 
     /** The world's gravity in the puck's screen frame (x right, y down the screen, z out of it), m/s². */
     fun sendGravity(x: Float, y: Float, z: Float) {
-        if (shownIn == null) return
+        if (!puck.isShown) return
         val msg = Message.obtain(null, P.MSG_GRAVITY).apply {
             data = Bundle().apply { putFloatArray(P.KEY_GRAVITY, floatArrayOf(x, y, z)) }
         }
         send(msg)
     }
 
-    private fun send(msg: Message) {
-        try {
-            remote?.send(msg)
+    /** A reply channel for one attach request. */
+    private fun repliesFor(slot: Slot, requested: Int) = Messenger(Handler(Looper.getMainLooper()) { msg ->
+        if (msg.what == P.MSG_SURFACE_PACKAGE) onSurfacePackage(slot, msg, requested)
+        true
+    })
+
+    private fun onSurfacePackage(slot: Slot, msg: Message, requested: Int) {
+        val pkg = msg.data.getParcelable(P.KEY_SURFACE_PACKAGE, SurfacePackage::class.java)
+        if (requested != slot.generation) {
+            pkg?.release()
+            return log("app: dropped an old reply for role ${slot.role}")
+        }
+        val target = slot.surface
+        if (pkg == null || target == null) return log("app: surface package missing for role ${slot.role}")
+        target.setChildSurfacePackage(pkg)
+        slot.shownPackage?.release()
+        slot.shownPackage = pkg
+        slot.isShown = true
+        log("app: role ${slot.role} shown")
+    }
+
+    /** The app no longer draws into this slot (the surface itself may stay for the next app). */
+    private fun forget(slot: Slot) {
+        slot.shownPackage?.release()
+        slot.shownPackage = null
+        slot.isShown = false
+        slot.requestedSize = null
+        slot.generation = ++generations
+    }
+
+    private fun sendDetach(role: Int) {
+        send(Message.obtain(null, P.MSG_DETACH).apply { data = Bundle().apply { putInt(P.KEY_ROLE, role) } })
+    }
+
+    /** False when the app could not be reached. */
+    private fun send(msg: Message): Boolean {
+        val target = remote ?: return false
+        return try {
+            target.send(msg)
+            true
         } catch (e: RemoteException) {
             log("app: send failed $e")
+            false
         }
     }
 }

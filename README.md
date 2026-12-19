@@ -34,7 +34,7 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 
 | メッセージ | 向き | 中身 |
 |---|---|---|
-| `MSG_ATTACH` | ホスト → アプリ | `SurfaceView` のホストトークン、ディスプレイ ID、幅・高さ（px） |
+| `MSG_ATTACH` | ホスト → アプリ | `SurfaceView` のホストトークン、ディスプレイ ID、幅・高さ（px）、役割（パック用 / 空間用） |
 | `MSG_SURFACE_PACKAGE` | アプリ → ホスト | `SurfacePackage`（ホストは `setChildSurfacePackage` で表示） |
 | `MSG_TOUCH` | ホスト → アプリ | トラックパッドのタッチを画面の px に直した `MotionEvent` |
 | `MSG_DETACH` | ホスト → アプリ | 画面がなくなった |
@@ -48,9 +48,18 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 4. **`ActivityPanelEntity`**：「Embed clock」で、時計アプリを自分の Full Space のパネル内に開けるか。
    開ければ、上の制約を回避できる可能性がある（比較用に「Launch clock」はふつうの起動）
 
+### 画面を2枚渡す（パック用と空間用）
+
+対応アプリは、パックに出す画面のほかに、空間に大きく出す画面をもう1枚持てる（メモでは、打った文章を空間に大きく出す）。
+
+- 空間用の画面を持つアプリは、サービスの meta-data `jp.smdlab.puckphone.SPACE_SCREEN` に大きさを書く（例：`1280x720`）。
+- ホストはそれを読み、空間のパネル（1600 px = 1 m）をその大きさにして表示する。持たないアプリでは隠す。
+- `MSG_ATTACH`・`MSG_SURFACE_PACKAGE`・`MSG_DETACH` には役割（`ROLE_PUCK` / `ROLE_SPACE`）が付く。タッチはパック用の画面へ、傾きは両方へ送る。
+- アプリ側は `PuckPhoneApp` の `createScreen`（パック用）と `createSpaceScreen`（空間用）を実装する。同じオブジェクトが2枚を作るので、状態を共有できる。
+
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、51 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、53 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|

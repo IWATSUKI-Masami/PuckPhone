@@ -15,9 +15,13 @@ import android.view.View
  * A「親指キーボードのメモ」: the memo on top, a phone keyboard below. The keyboard sits on the lower
  * part of the trackpad, so the thumbs type on the puck itself; a key is typed when the finger lifts.
  */
-class MemoView(context: Context) : View(context) {
+class MemoView(
+    context: Context,
+    private var editor: TextEditor = TextEditor(),
+    /** Called with the new text state after each typed key. */
+    private val onChange: (TextEditor) -> Unit = {},
+) : View(context) {
 
-    private var editor = TextEditor()
     private var tracker = KeyTracker()
     private val keys = KeyboardLayout.QWERTY
 
@@ -133,7 +137,10 @@ class MemoView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val (next, typed) = tracker.up(id, nx(event.getX(i)), ny(event.getY(i)))
                 tracker = next
-                if (typed != null) editor = editor.apply(typed.action)
+                if (typed != null) {
+                    editor = editor.apply(typed.action)
+                    onChange(editor)
+                }
             }
             MotionEvent.ACTION_CANCEL -> tracker = tracker.cancel()
         }

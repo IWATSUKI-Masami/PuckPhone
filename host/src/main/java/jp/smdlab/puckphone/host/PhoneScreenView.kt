@@ -36,9 +36,9 @@ class PhoneScreenView(
         isFocusable = true
         isFocusableInTouchMode = true
         surface.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) = appLink.attach(surface)
+            override fun surfaceCreated(holder: SurfaceHolder) = appLink.attach(PuckPhoneProtocol.ROLE_PUCK, surface)
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-            override fun surfaceDestroyed(holder: SurfaceHolder) = appLink.detach()
+            override fun surfaceDestroyed(holder: SurfaceHolder) = appLink.detach(PuckPhoneProtocol.ROLE_PUCK)
         })
         setOnCapturedPointerListener { _, event -> onTrackpad(event) }
     }

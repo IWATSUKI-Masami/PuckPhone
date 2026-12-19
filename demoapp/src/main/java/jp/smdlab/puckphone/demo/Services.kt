@@ -2,15 +2,45 @@ package jp.smdlab.puckphone.demo
 
 import android.content.Context
 import android.view.View
+import jp.smdlab.puckphone.demo.keyboard.MemoSpaceView
 import jp.smdlab.puckphone.demo.keyboard.MemoView
+import jp.smdlab.puckphone.demo.keyboard.TextEditor
 import jp.smdlab.puckphone.demo.maze.MazeView
 
-/** D「パック迷路」 as a PuckPhone app. */
-class MazeAppService : PuckPhoneAppService() {
+/** D「パック迷路」: the board on the puck. */
+class MazeApp : PuckPhoneApp {
     override fun createScreen(context: Context): View = MazeView(context)
 }
 
-/** A「親指キーボードのメモ」 as a PuckPhone app. */
+/** A「親指キーボードのメモ」: the keyboard on the puck, the text large in space. */
+class MemoApp : PuckPhoneApp {
+    /**
+     * Kept here, so the text stays when a screen is made again (a new size). It lasts as long as
+     * the service: switching to another app and back starts a new memo.
+     */
+    private var editor = TextEditor()
+    private var space: MemoSpaceView? = null
+
+    override fun createScreen(context: Context): View = MemoView(context, editor) { changed ->
+        editor = changed
+        space?.show(changed.display)
+    }
+
+    override fun createSpaceScreen(context: Context): View =
+        MemoSpaceView(context).also {
+            it.show(editor.display)
+            space = it
+        }
+
+    override fun onSpaceScreenGone() {
+        space = null
+    }
+}
+
+class MazeAppService : PuckPhoneAppService() {
+    override val app = MazeApp()
+}
+
 class MemoAppService : PuckPhoneAppService() {
-    override fun createScreen(context: Context): View = MemoView(context)
+    override val app = MemoApp()
 }
