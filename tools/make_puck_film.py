@@ -2,6 +2,7 @@
 
     python tools/make_puck_film.py docs/PuckPhone_Film_A4.pdf
     python tools/make_puck_film.py back docs/PuckPhone_Film_Back_A4.pdf    # the back face (a trial)
+    python tools/make_puck_film.py folio docs/PuckPhone_Film_Folio_A4.pdf  # a folio case's cover (a trial)
 
 The face is tiled with ArUco markers, as large and as many as fit: a thumb on the trackpad hides
 only a few, the pose is solved from every corner in view (as a board), and the dark film makes the
@@ -15,6 +16,9 @@ TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Pages 3-4: original patterns (film_patterns.py), to try tracking the design itself, no ArUco.
   Back (a separate sheet, a trial of tracking both faces): 2 x 4 markers of 24 mm, ids 80..87. No thumb
   covers the back, so the markers are larger; the ids tell the faces apart.
+  Folio (a separate sheet, a trial of a book-style case): the cover's inside, 2 x 4 markers of 24 mm,
+  ids 88..95. Opened beside the puck it is a second screen, and its pose against the puck's gives the
+  opening angle. The cover's outside is the back film (ids 80..87), which faces out when closed.
 Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
 Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
 Everything is vector, so it prints sharp at 100 %.
@@ -154,6 +158,7 @@ BACK = Tiling(columns=2, rows=4, size=24.0, first_id=80)
 BACK_STRIP = Tiling(columns=2, rows=2, size=24.0, first_id=80)
 BACK_SIZES = ((60, 133), (63, 138), (66, 143))
 BACK_CORNER_RADIUS_MM = 8.0
+FLAP = Tiling(columns=2, rows=4, size=24.0, first_id=88)
 
 
 def film(page: Page, x: float, y: float, w: float, h: float, tiling: Tiling, radius: float = CORNER_RADIUS_MM) -> None:
@@ -217,6 +222,29 @@ def page_back() -> Page:
     return page
 
 
+def page_folio() -> Page:
+    page = Page()
+    page.text(12, 12, 11, "PuckPhone folio cover - INSIDE (trial): 2 x 4 markers of 24 mm (ArUco 4x4_100, ids 88-95).")
+    page.text(12, 17, 8, "Opened, the cover lies beside the puck as a second screen. Three sizes: cut the one as large as the puck's back.")
+    x = 7.0
+    for w, h in BACK_SIZES:
+        film(page, x, 26, w, h, FLAP, BACK_CORNER_RADIUS_MM)
+        x += w + 4
+    page.scale_bar(12, 186)
+    lines = [
+        "To build: stick this film on a stiff card (about 1 mm, the size of the puck's back) and the back film",
+        "(PuckPhone_Film_Back_A4.pdf) on the card's other side, both with TOP to the same end.",
+        "Hinge the card to the puck's LEFT long edge with tape (as a book, the puck is the right page), the inside",
+        "film facing the puck's face when closed. Leave a gap as wide as the puck is thick, so it closes flat.",
+        "",
+        "Opened flat: both films face up, the cover on the left. Closed: the back film faces out.",
+        "Record opening and closing slowly; tools/match_film.py folio <video> <lens> gives the angle per frame.",
+    ]
+    for i, s in enumerate(lines):
+        page.text(12, 199 + 6 * i, 9, s)
+    return page
+
+
 def page_pattern(pattern: Pattern) -> Page:
     page = Page()
     page.text(12, 12, 11, f"PuckPhone film - original pattern, no ArUco: {pattern.title}.")
@@ -271,8 +299,8 @@ if __name__ == "__main__":
     # 4x4_100 must extend 4x4_50, so TekkyuAR's detector and ids stay valid
     small = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     assert (DICTIONARY.bytesList[:50] == small.bytesList).all()
-    if sys.argv[1] == "back":
-        write_pdf(sys.argv[2], [page_back()])
+    if sys.argv[1] in ("back", "folio"):
+        write_pdf(sys.argv[2], [page_back() if sys.argv[1] == "back" else page_folio()])
         print(sys.argv[2])
     else:
         write_pdf(sys.argv[1], [page_main(), page_many(), *map(page_pattern, PATTERNS)])

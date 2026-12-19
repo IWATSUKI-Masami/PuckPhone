@@ -4,6 +4,8 @@
     python tools/match_film.py image <file> <film> [lens]    # one frame; film = aruco, back, starry or terrazzo
     python tools/match_film.py frames <folder> <film> [lens] # the host's saved frames: found, error, jitter
     python tools/match_film.py video <file> <film> [lens]    # every 5th frame of a video
+    python tools/match_film.py folio <video> <lens>          # a folio case: the cover's opening angle per frame
+    python tools/match_film.py simulate-folio                # the same on synthetic views, against the truth
 
 With a lens (lens.json from the AuraCalib app, or its tools/calibrate_lens.py) it also gives the puck's 3D pose (solvePnP on every
 point found), the reprojection error, and how much the pose jumps between frames while the puck is
@@ -13,7 +15,9 @@ Original patterns are found by matching SIFT features against the reference imag
 (docs/film_patterns/<name>.png, from film_patterns.render) and fitting a homography with RANSAC.
 The ArUco films are found by their markers; every corner found feeds one homography (as a board).
 "aruco" is the front film (make_puck_film.MAIN, 58 x 131 mm), "back" the back face's (make_puck_film.BACK,
-the middle size, 63 x 138 mm; only the markers' places matter for the pose, not the outline cut).
+the middle size, 63 x 138 mm; only the markers' places matter for the pose, not the outline cut), "flap"
+the folio cover's inside (make_puck_film.FLAP, same size). A folio's opening angle is 180 degrees less
+the angle between the front film's and the cover's normals: 180 opened flat, 0 closed.
 Either way the result is the film's four corners in the image.
 """
 import math
@@ -44,6 +48,7 @@ class ArucoLayout:
 ARUCO_LAYOUTS = {
     "aruco": ArucoLayout(FILM_W, FILM_H, 2, 5, 21.0, 24),
     "back": ArucoLayout(63.0, 138.0, 2, 4, 24.0, 80),
+    "flap": ArucoLayout(63.0, 138.0, 2, 4, 24.0, 88),
 }
 
 
@@ -328,6 +333,102 @@ def track(path: str, film: str, lens: str | None, is_video: bool) -> None:
     print(f"  wrote {out}")
 
 
+# --- folio case: the cover beside the puck
+
+FOLIO_HINGE_GAP_MM = 3.0  # from the front film's left edge to the hinge (synthetic views only)
+
+
+def opening_deg(front: Pose, cover: Pose) -> float:
+    """180 less the angle between the two films' normals: 180 opened flat, 0 closed."""
+    n_front = cv2.Rodrigues(front.rvec)[0][:, 2]
+    n_cover = cv2.Rodrigues(cover.rvec)[0][:, 2]
+    return 180.0 - math.degrees(math.acos(float(np.clip(n_front @ n_cover, -1.0, 1.0))))
+
+
+def folio_poses(grey: np.ndarray, finders, k: np.ndarray, dist: np.ndarray) -> tuple[Pose | None, Pose | None]:
+    found = [f.find(grey) for f in finders]
+    return tuple(pose(r, k, dist) if r.corners is not None else None for r in found)  # type: ignore[return-value]
+
+
+def synthesize_folio(opening: float, tilt: tuple[float, float, float], distance: float,
+                     rng: np.random.Generator, turn: float = 0.5) -> np.ndarray:
+    """A 640 x 480 frame of the puck's front film with the cover hinged at its left, opened `opening` degrees.
+
+    The camera looks at the hinge from `turn` of the way from the puck's normal to the cover's (0.5 is
+    straight into the open book, as one holds it), then tilted. A face turned away is drawn as a blank card.
+    """
+    w, h, f = 640, 480, 500.0
+    fw, fh = FILM_W, FILM_H
+    cw, ch = ARUCO_LAYOUTS["flap"].w, ARUCO_LAYOUTS["flap"].h
+    into_book = cv2.Rodrigues(np.array([0.0, math.radians(turn * (180.0 - opening)), 0.0]))[0]
+    rot = cv2.Rodrigues(np.radians(np.array(tilt, float)))[0] @ into_book
+    centre = np.array([-FOLIO_HINGE_GAP_MM, fh / 2, 0.0])
+
+    def to_image(pts3: np.ndarray) -> np.ndarray:
+        cam = (pts3 - centre) @ rot.T + [0, 0, distance]
+        return (cam[:, :2] / cam[:, 2:3] * f + [w / 2, h / 2]).astype(np.float32)
+
+    front3 = np.c_[film_corners_mm(fw, fh), np.zeros(4)]
+    phi = math.radians(180.0 - opening)  # the cover turns up about the hinge, toward the camera (-z)
+    u = film_corners_mm(cw, ch)
+    dx = u[:, 0] - cw  # left of the hinge when flat
+    cover3 = np.c_[-FOLIO_HINGE_GAP_MM + dx * math.cos(phi), u[:, 1] - (ch - fh) / 2, dx * math.sin(phi)]
+    frame = np.full((h, w), 70, np.uint8)
+    for ref, size, pts3 in ((reference("aruco"), (fw, fh), front3), (reference("flap"), (cw, ch), cover3)):
+        img = to_image(pts3)
+        if cv2.contourArea(img, oriented=True) < 0:  # its back is toward the camera
+            ref = np.full_like(ref, 190)
+        hom = cv2.getPerspectiveTransform((film_corners_mm(*size) * PX_PER_MM).astype(np.float32), img)
+        warped = cv2.warpPerspective(ref, hom, (w, h), flags=cv2.INTER_AREA)
+        mask = cv2.warpPerspective(np.full_like(ref, 255), hom, (w, h))
+        frame = np.where(mask > 127, warped, frame)
+    frame = cv2.GaussianBlur(frame, (0, 0), 1.0)
+    return np.clip(frame.astype(np.float32) * 0.85 + 15 + rng.normal(0, 6, frame.shape), 0, 255).astype(np.uint8)
+
+
+def simulate_folio() -> None:
+    rng = np.random.default_rng(3)
+    finders = (finder("aruco"), finder("flap"))
+    tilts = ((0, 0, 0), (25, 0, 10), (15, -20, -15), (-20, 15, 5))
+    print("opening  view    dist mm   both found   angle error deg (median, worst)")
+    for opening in (180, 150, 120, 90, 60, 30):
+        for turn, distance in ((0.5, 350), (0.5, 500), (0.25, 350)):
+            errors, both = [], 0
+            for tilt in tilts:
+                frame = synthesize_folio(opening, tilt, distance, rng, turn)
+                front, cover = folio_poses(frame, finders, SIM_K, np.zeros(5))
+                if front is None or cover is None:
+                    continue
+                both += 1
+                errors.append(abs(opening_deg(front, cover) - opening))
+            e = f"{np.median(errors):5.2f}, {max(errors):5.2f}" if errors else "-"
+            view = "middle" if turn == 0.5 else "puck"
+            print(f"{opening:7}  {view:6} {distance:8}   {both}/{len(tilts)}          {e}")
+
+
+def track_folio(path: str, lens: str) -> None:
+    """Every 5th frame of a video: whether the front film and the cover are found, and the opening angle."""
+    finders = (finder("aruco"), finder("flap"))
+    k, dist = load_lens(lens)
+    rows = []
+    for name, grey in frames_of(path, True):
+        front, cover = folio_poses(grey, finders, k, dist)
+        angle = opening_deg(front, cover) if front is not None and cover is not None else None
+        rows.append((name, front is not None, cover is not None, angle))
+    if not rows:
+        raise SystemExit(f"no frames in {path}")
+    out = f"{path.rstrip('/')}_folio.csv"
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("frame,front,cover,opening_deg\n")
+        for name, a, b, angle in rows:
+            f.write(f"{name},{a},{b},{'' if angle is None else f'{angle:.1f}'}\n")
+    both = [r[3] for r in rows if r[3] is not None]
+    print(f"folio: front in {sum(r[1] for r in rows)}, cover in {sum(r[2] for r in rows)}, both in {len(both)} of {len(rows)} frames")
+    if both:
+        print(f"  opening angle from {min(both):.0f} to {max(both):.0f} degrees")
+    print(f"  wrote {out}")
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "simulate"
     if mode == "simulate":
@@ -340,6 +441,10 @@ def main() -> None:
             p = pose(r, *load_lens(sys.argv[4]))
             if p is not None:
                 print(f"pose: {p.distance_mm:.0f} mm away, reprojection rms {p.rms_px:.2f} px")
+    elif mode == "simulate-folio":
+        simulate_folio()
+    elif mode == "folio":
+        track_folio(sys.argv[2], sys.argv[3])
     elif mode in ("frames", "video"):
         track(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None, mode == "video")
     else:

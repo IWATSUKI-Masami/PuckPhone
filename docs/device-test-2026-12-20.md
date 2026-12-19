@@ -12,6 +12,7 @@
     - 1ページ目は ArUco 21 mm。2ページ目は ArUco 15 mm
     - 3ページ目は星空柄。4ページ目はテラゾー柄
   - 裏面フィルム（試作）`docs/PuckPhone_Film_Back_A4.pdf` も、エーワン 31023 に印刷する（ArUco 24 mm、ID 80〜87、外形 3 サイズ）
+  - 手帳型のフタ（試作、時間があれば）`docs/PuckPhone_Film_Folio_A4.pdf`（ID 88〜95）。**厚紙 1 枚とセロハンテープ**も持っていく
 - [ ] 巻尺（校正の確認で、ボードまでの距離を測る）と定規（パックの寸法を測る）
 - [ ] 3つの APK をビルドしておく
   - `PuckPhone`：`./gradlew.sh assembleDebug`（host と demoapp）
@@ -76,7 +77,8 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 | 3 | 星空柄（3ページ目） | 静止 | 10 秒 |
 | 4 | 同上 | 動かす | 30 秒 |
 | 5 | 裏面フィルム（試作） | 裏面に当て、パックを**ゆっくり裏返す**（表 → 縁 → 裏 → 表）。裏のまま回して下や横からも見る | 30 秒 |
-| 6 | テラゾー柄、ArUco 15 mm | 時間があれば同じように | |
+| 6 | 手帳型のフタ（時間があれば） | 表のフィルムを貼ったパックの左にフタを留め、開いた本を覗くように持ってゆっくり開け閉めする（平ら → 90° → 閉じる） | 30 秒 |
+| 7 | テラゾー柄、ArUco 15 mm | 時間があれば同じように | |
 
 - 撮ったら、合う外形サイズ（56×129 / 58×131 / 60×133 mm）を実物に当てて決め、本命を貼る
 - 光の反射が気になる角度があれば、メモする（フィルム表面のつや）
@@ -122,6 +124,7 @@ cd PuckPhone
 python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影1> aruco  ..\AuraCalib-device\lens.json
 python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影3> starry ..\AuraCalib-device\lens.json
 python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影5> back   ..\AuraCalib-device\lens.json
+python tools/match_film.py folio  <撮影6 を動画にしたもの> ..\AuraCalib-device\lens.json
 ```
 
 - 見つかった割合、再投影の誤差、静止のときの揺れ（mm と °）を、ArUco と星空柄で比べる
@@ -133,4 +136,5 @@ python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影5> back   
 - パックの画面をフィルムに重ねる追跡を、どの方式で作るか（TekkyuAR の ArucoBoxTracker を移すか、柄の照合か）
 - 目とカメラの位置合わせ（手順 2 の 7）の結果が使えるか
 - 裏面フィルム：裏返しても追えるか。両面の追跡（ケース）に進むか
+- 手帳型：開き角度が取れるか。フタを 2 枚目の画面にするデモを作るか
 - 核心の項目に × があれば、企画書とデモの範囲をどう直すか
