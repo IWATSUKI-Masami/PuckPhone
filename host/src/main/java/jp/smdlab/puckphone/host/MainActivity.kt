@@ -17,12 +17,15 @@ import androidx.xr.runtime.SessionCreateSuccess
 import androidx.xr.runtime.math.FloatSize2d
 import androidx.xr.runtime.math.IntSize2d
 import androidx.xr.runtime.math.Pose
+import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.ActivityPanelEntity
 import androidx.xr.scenecore.PanelEntity
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
+import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.sin
 
 /**
@@ -40,10 +43,17 @@ class MainActivity : ComponentActivity() {
     private var phonePanel: PanelEntity? = null
     private var spacePanel: PanelEntity? = null
     private lateinit var spaceScreen: SpaceScreenView
+    private var coverPanel: PanelEntity? = null
+    private lateinit var coverScreen: SpaceScreenView
+    /** The folio cover's screen size in px, while the app chosen has one. */
+    private var coverSize: Pair<Int, Int>? = null
+    private val fold = Folio.Dial()
+    private var lastFoldNanos = 0L
+    private var sentOpeningDeg = Float.NaN
     private var embeddedPanel: ActivityPanelEntity? = null
     private var swaying = true
     private val startNanos = System.nanoTime()
-    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest) }
+    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen) }
     private var stage: ModelStage? = null
     /** When the space screen's fly-out from the puck started, or null when it is in place. */
     private var popOutStartNanos: Long? = null
@@ -53,6 +63,7 @@ class MainActivity : ComponentActivity() {
         override fun doFrame(frameTimeNanos: Long) {
             placePhonePanel(frameTimeNanos)
             flySpacePanel(frameTimeNanos)
+            foldCover(frameTimeNanos)
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -61,6 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         phone = PhoneScreenView(this, PHONE_WIDTH_PX, PHONE_HEIGHT_PX, appLink, ::log)
         spaceScreen = SpaceScreenView(this, appLink)
+        coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         setContentView(buildControls())
         lifecycleScope.launch { startSession() }
     }
@@ -110,6 +122,15 @@ class MainActivity : ComponentActivity() {
             pose = Pose(SPACE_HOME),
             parent = s.scene.activitySpace,
         ).also { it.setEnabled(false) }
+        // The folio cover hangs from the puck screen, so it follows it
+        coverPanel = PanelEntity.create(
+            session = s,
+            view = coverScreen,
+            pixelDimensions = IntSize2d(COVER_DEFAULT_PX.first, COVER_DEFAULT_PX.second),
+            name = "cover",
+            pose = Pose(),
+            parent = checkNotNull(phonePanel),
+        ).also { it.setEnabled(false) }
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
         appLink.connect()
     }
@@ -132,6 +153,46 @@ class MainActivity : ComponentActivity() {
         panel.setEnabled(true)
         log("space: ${w}x$h px, %.2f x %.2f m".format(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M))
         spaceScreen.attachIfReady()
+    }
+
+    /** The app chosen has a folio cover screen of this size in px (null: none). */
+    private fun showCoverScreen(size: Pair<Int, Int>?) {
+        coverSize = size
+        val panel = coverPanel ?: return
+        if (size == null) {
+            panel.setEnabled(false)
+            return
+        }
+        val (w, h) = size
+        panel.sizeInPixels = IntSize2d(w, h)
+        panel.size = FloatSize2d(w / PHONE_PX_PER_M, h / PHONE_PX_PER_M)
+        sentOpeningDeg = Float.NaN // tell the new app
+        placeCover()
+        coverScreen.attachIfReady()
+    }
+
+    /** Opens or closes the cover toward the dial's stop, and tells the app how far it is open. */
+    private fun foldCover(frameTimeNanos: Long) {
+        val seconds = if (lastFoldNanos == 0L) 0f else (frameTimeNanos - lastFoldNanos) / 1e9f
+        lastFoldNanos = frameTimeNanos
+        if (fold.advance(seconds) || sentOpeningDeg.isNaN()) placeCover()
+    }
+
+    private fun placeCover() {
+        val opening = fold.openingDeg
+        val panel = coverPanel
+        val size = coverSize
+        if (panel != null && size != null) {
+            val pose = Folio.coverPose(opening, PHONE_WIDTH_M, size.first / PHONE_PX_PER_M, HINGE_GAP_M)
+            val q = pose.rotation()
+            panel.setPose(Pose(Vector3(pose.x, 0f, pose.z), Quaternion(q[0], q[1], q[2], q[3])))
+            panel.setEnabled(opening >= Folio.SHOWN_FROM_DEG)
+        }
+        // About a dozen messages a second while it moves (the app redraws only when the posture changes), and the last angle exactly
+        if (sentOpeningDeg.isNaN() || abs(opening - sentOpeningDeg) >= FOLD_SEND_STEP_DEG || opening == fold.targetDeg) {
+            if (opening != sentOpeningDeg) appLink.sendFold(opening)
+            sentOpeningDeg = opening
+        }
     }
 
     private fun onAppRequest(request: HostRequest) {
@@ -166,7 +227,9 @@ class MainActivity : ComponentActivity() {
         val panel = phonePanel ?: return
         val t = (frameTimeNanos - startNanos) / 1e9f
         val dx = if (swaying) SWAY_M * sin(t) else 0f
-        panel.setPose(Pose(Vector3(PHONE_HOME.x + dx, PHONE_HOME.y, PHONE_HOME.z)))
+        // With a folio cover, held turned so the eyes look into the open book
+        val turn = if (coverSize != null) Folio.turnAboutY(Folio.holdTurnDeg(fold.openingDeg)) else floatArrayOf(0f, 0f, 0f, 1f)
+        panel.setPose(Pose(Vector3(PHONE_HOME.x + dx, PHONE_HOME.y, PHONE_HOME.z), Quaternion(turn[0], turn[1], turn[2], turn[3])))
     }
 
     /** Test 4: another app's activity in a panel of our own full space. */
@@ -230,6 +293,7 @@ class MainActivity : ComponentActivity() {
         val appButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Next app") { appLink.switchToNext() })
+            addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -260,7 +324,15 @@ class MainActivity : ComponentActivity() {
         const val PHONE_HEIGHT_PX = 1220
         private const val PHONE_WIDTH_M = 0.116f
         private const val PHONE_HEIGHT_M = 0.262f
+        private const val PHONE_PX_PER_M = PHONE_WIDTH_PX / PHONE_WIDTH_M
         private val PHONE_HOME = Vector3(-0.25f, -0.05f, -0.7f)
+
+        // The folio cover: as large as the puck's back (about 63 x 138 mm), shown at the puck screen's scale
+        private val COVER_DEFAULT_PX = 600 to 1300
+        /** The hinge's gap left of the puck screen (the puck's thickness, at the screen's scale). */
+        private const val HINGE_GAP_M = 0.012f
+        /** The app hears of the opening angle at most every this many degrees while it moves. */
+        private const val FOLD_SEND_STEP_DEG = 10f
         private const val SWAY_M = 0.08f
 
         // The space screen: ahead, a little to the right of the puck screen and slightly below the eyes

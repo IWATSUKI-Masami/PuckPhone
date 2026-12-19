@@ -1,0 +1,81 @@
+package jp.smdlab.puckphone.host
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * A folio case: a cover hinged at the puck's left edge, a second screen when opened, like a book
+ * whose right page is the puck. Pure geometry, in the puck screen panel's frame (x right, y up,
+ * z out of the screen toward the eyes, metres, the panel's centre at the origin).
+ */
+object Folio {
+
+    /** Where the cover's screen panel sits, relative to the puck's: its centre and its turn about y. */
+    data class CoverPose(val x: Float, val z: Float, val turnDeg: Float) {
+        /** The turn as a quaternion (x, y, z, w) about the y axis. */
+        fun rotation(): FloatArray = turnAboutY(turnDeg)
+    }
+
+    /**
+     * The cover opened [openingDeg] (180 flat beside the puck, 90 standing, 0 closed over it): it turns
+     * about the hinge, [gapM] left of the puck's edge, toward the eyes (+z) as it closes.
+     */
+    fun coverPose(openingDeg: Float, puckWidthM: Float, coverWidthM: Float, gapM: Float): CoverPose {
+        val turn = 180f - openingDeg.coerceIn(0f, 180f)
+        val a = Math.toRadians(turn.toDouble())
+        val hinge = -puckWidthM / 2 - gapM
+        val half = coverWidthM / 2
+        // The cover's centre is half its width left of the hinge, turned with it: R_y(a) (-half, 0, 0)
+        return CoverPose(x = (hinge - half * cos(a)).toFloat(), z = (half * sin(a)).toFloat(), turnDeg = turn)
+    }
+
+    /**
+     * How the hand holding the case turns it, about y, so the eyes look into the open book: half the
+     * cover's fold the other way. The hinge is on the long left edge, so without this the cover would
+     * be seen edge-on at 90 degrees. (Once the case is tracked, its real pose replaces this.)
+     */
+    fun holdTurnDeg(openingDeg: Float): Float = -(180f - openingDeg.coerceIn(0f, 180f)) / 2
+
+    /** A turn about y as a quaternion (x, y, z, w). */
+    fun turnAboutY(degrees: Float): FloatArray {
+        val half = Math.toRadians(degrees / 2.0)
+        return floatArrayOf(0f, sin(half).toFloat(), 0f, cos(half).toFloat())
+    }
+
+    /** Below this the cover is (nearly) closed over the puck: its screen is not shown. */
+    const val SHOWN_FROM_DEG = 15f
+
+    /**
+     * The opening angle until the cover's tracking exists: a button steps it through [STOPS], and
+     * it moves there at [SPEED_DEG_PER_S], as a hand would open the case.
+     */
+    class Dial(start: Float = STOPS.first()) {
+        var openingDeg = start
+            private set
+        var targetDeg = start
+            private set
+        private var stop = 0
+
+        /** The next stop: flat, partly open, standing, nearly closed, closed, and flat again. */
+        fun next(): Float {
+            stop = (stop + 1) % STOPS.size
+            targetDeg = STOPS[stop]
+            return targetDeg
+        }
+
+        /** Moves toward the target for [seconds]; true when the angle changed. */
+        fun advance(seconds: Float): Boolean {
+            val left = targetDeg - openingDeg
+            if (left == 0f) return false
+            val step = SPEED_DEG_PER_S * seconds.coerceIn(0f, MAX_STEP_S)
+            openingDeg = if (abs(left) <= step) targetDeg else openingDeg + step * Math.signum(left)
+            return true
+        }
+    }
+
+    val STOPS = floatArrayOf(180f, 120f, 90f, 30f, 0f)
+    const val SPEED_DEG_PER_S = 120f
+    /** A long pause (the activity was in the background) does not jump the cover. */
+    private const val MAX_STEP_S = 0.1f
+}

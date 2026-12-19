@@ -8,11 +8,15 @@ import android.widget.FrameLayout
 import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
 
 /**
- * The large screen in space that a PuckPhone app may draw besides the puck screen (the memo's
- * text, a video). It fills its panel; when the panel is resized for another app, the app is asked
- * again at the new size.
+ * A screen that a PuckPhone app may draw besides the puck screen: the large one in space (the memo's
+ * text, a video), or the folio cover's ([P.ROLE_COVER]). It fills its panel; when the panel is resized
+ * for another app, the app is asked again at the new size.
  */
-class SpaceScreenView(context: Context, private val appLink: PhoneAppConnection) : FrameLayout(context) {
+class SpaceScreenView(
+    context: Context,
+    private val appLink: PhoneAppConnection,
+    private val role: Int = P.ROLE_SPACE,
+) : FrameLayout(context) {
 
     private val surface = SurfaceView(context)
 
@@ -22,11 +26,11 @@ class SpaceScreenView(context: Context, private val appLink: PhoneAppConnection)
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                appLink.attach(P.ROLE_SPACE, surface)
-            override fun surfaceDestroyed(holder: SurfaceHolder) = appLink.detach(P.ROLE_SPACE)
+                appLink.attach(role, surface)
+            override fun surfaceDestroyed(holder: SurfaceHolder) = appLink.detach(role)
         })
     }
 
-    /** The app chosen has a space screen: ask it to draw now if the surface is already sized. */
-    fun attachIfReady() = appLink.attach(P.ROLE_SPACE, surface)
+    /** The app chosen has this screen: ask it to draw now if the surface is already sized. */
+    fun attachIfReady() = appLink.attach(role, surface)
 }

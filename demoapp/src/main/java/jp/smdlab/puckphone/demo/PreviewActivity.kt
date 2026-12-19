@@ -13,8 +13,11 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import jp.smdlab.puckphone.demo.album.AlbumApp
+import jp.smdlab.puckphone.demo.folio.FolioApp
 import jp.smdlab.puckphone.demo.video.VideoApp
 
 /**
@@ -38,6 +41,7 @@ class PreviewActivity : Activity(), SensorEventListener {
             addView(button("メモ") { show(MemoApp()) })
             addView(button("動画") { show(VideoApp(this@PreviewActivity)) })
             addView(button("アルバム") { show(AlbumApp(this@PreviewActivity)) })
+            addView(button("手帳型") { show(FolioApp()) })
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,7 +81,11 @@ class PreviewActivity : Activity(), SensorEventListener {
 
     private fun show(app: PuckPhoneApp) {
         current?.onHost(null)
-        current?.close()
+        current?.run {
+            onSpaceScreenGone()
+            onCoverScreenGone()
+            close()
+        }
         current = app
         app.onHost(previewHost)
         container.removeAllViews()
@@ -88,7 +96,18 @@ class PreviewActivity : Activity(), SensorEventListener {
             screens += space
         }
         val puck = app.createScreen(this)
-        column.addView(puck, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val cover = app.createCoverScreen(this)
+        if (cover == null) {
+            column.addView(puck, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            // The folio case opened like a book: the cover on the left, the puck on the right
+            val pages = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pages.addView(cover, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            pages.addView(puck, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            column.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            column.addView(foldSlider(app), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            screens += cover
+        }
         screens += puck
         container.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
@@ -102,6 +121,29 @@ class PreviewActivity : Activity(), SensorEventListener {
         private fun note(text: String) = Toast.makeText(this@PreviewActivity, text, Toast.LENGTH_SHORT).show()
     }
 
+    /** No hinge here: a slider stands for the cover's opening angle, 0 (closed) to 180 (flat). */
+    private fun foldSlider(app: PuckPhoneApp): View {
+        val label = TextView(this).apply { text = "開き角度 180°" }
+        val slider = SeekBar(this).apply {
+            max = FLAT_DEG
+            progress = FLAT_DEG
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    label.text = "開き角度 $value°"
+                    app.onFold(value.toFloat())
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        app.onFold(FLAT_DEG.toFloat())
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label)
+            addView(slider)
+        }
+    }
+
     private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
         this.text = text
         setOnClickListener { onClick() }
@@ -111,5 +153,6 @@ class PreviewActivity : Activity(), SensorEventListener {
     private companion object {
         /** The space screen's share of the height, against 1 for the puck screen. */
         const val SPACE_WEIGHT = 0.35f
+        const val FLAT_DEG = 180
     }
 }

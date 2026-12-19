@@ -39,6 +39,18 @@ interface PuckPhoneApp {
     /** The space screen was taken down; drop any reference to it. */
     fun onSpaceScreenGone() = Unit
 
+    /**
+     * The screen on a folio case's cover (left of the puck when opened), or null for none. Its size is
+     * declared in the service's meta-data [P.META_COVER_SCREEN].
+     */
+    fun createCoverScreen(context: Context): View? = null
+
+    /** The cover screen was taken down; drop any reference to it. */
+    fun onCoverScreenGone() = Unit
+
+    /** How far the folio cover is open, degrees: 180 flat beside the puck, 90 standing, 0 closed. */
+    fun onFold(openingDeg: Float) = Unit
+
     /** The app is done (its service ends): release players and the like. */
     fun close() = Unit
 
@@ -108,7 +120,7 @@ abstract class PuckPhoneAppService : Service() {
 
     private class Shown(val host: SurfaceControlViewHost, val view: View)
 
-    /** By role: [P.ROLE_PUCK], [P.ROLE_SPACE]. */
+    /** By role: [P.ROLE_PUCK], [P.ROLE_SPACE], [P.ROLE_COVER]. */
     private val shown = mutableMapOf<Int, Shown>()
 
     private val handler = object : Handler(Looper.getMainLooper()) {
@@ -117,6 +129,7 @@ abstract class PuckPhoneAppService : Service() {
                 P.MSG_ATTACH -> attach(msg.data, msg.replyTo)
                 P.MSG_TOUCH -> touch(msg.data)
                 P.MSG_GRAVITY -> gravity(msg.data)
+                P.MSG_FOLD -> fold(msg.data)
                 P.MSG_DETACH -> detach(msg.data.getInt(P.KEY_ROLE, P.ROLE_PUCK))
                 else -> super.handleMessage(msg)
             }
@@ -147,6 +160,7 @@ abstract class PuckPhoneAppService : Service() {
         val view = when (role) {
             P.ROLE_PUCK -> app.createScreen(this)
             P.ROLE_SPACE -> app.createSpaceScreen(this)
+            P.ROLE_COVER -> app.createCoverScreen(this)
             else -> null
         }
         if (view == null) {
@@ -185,10 +199,20 @@ abstract class PuckPhoneAppService : Service() {
         shown.values.forEach { (it.view as? GravityListener)?.onGravity(v) }
     }
 
+    private fun fold(data: Bundle) {
+        val degrees = data.getFloat(P.KEY_OPENING_DEG, Float.NaN)
+        if (degrees.isFinite()) app.onFold(degrees.coerceIn(0f, 180f))
+    }
+
     private fun detach(role: Int) {
-        shown.remove(role)?.host?.release()
-        if (role == P.ROLE_PUCK) app.onHost(null)
-        if (role == P.ROLE_SPACE) app.onSpaceScreenGone()
+        val gone = shown.remove(role)
+        gone?.host?.release()
+        when (role) {
+            P.ROLE_PUCK -> app.onHost(null)
+            // only for a screen that was shown
+            P.ROLE_SPACE -> if (gone != null) app.onSpaceScreenGone()
+            P.ROLE_COVER -> if (gone != null) app.onCoverScreenGone()
+        }
     }
 
     private companion object {

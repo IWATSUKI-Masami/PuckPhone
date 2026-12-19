@@ -7,15 +7,20 @@ package jp.smdlab.puckphone.host
  * An app has a screen on the puck ([ROLE_PUCK]) and may have a second, larger one in space
  * ([ROLE_SPACE]): it declares that one's size in px with the service meta-data [META_SPACE_SCREEN],
  * for example "1280x720". ATTACH, SURFACE_PACKAGE and DETACH carry [KEY_ROLE] (missing = puck).
- * Touches go to the puck screen; the tilt goes to both.
+ * With a folio case, an app may also have a screen on the case's cover ([ROLE_COVER], declared with
+ * [META_COVER_SCREEN]), which lies left of the puck when opened; the host tells it how far ([MSG_FOLD]).
+ * Touches go to the puck screen; the tilt goes to every screen.
  */
 object PuckPhoneProtocol {
     const val ACTION = "jp.smdlab.puckphone.PHONE_APP"
     /** Service meta-data: the space screen's size in px, "<width>x<height>". Absent = no space screen. */
     const val META_SPACE_SCREEN = "jp.smdlab.puckphone.SPACE_SCREEN"
+    /** Service meta-data: the folio cover's screen size in px, "<width>x<height>" (portrait). Absent = none. */
+    const val META_COVER_SCREEN = "jp.smdlab.puckphone.COVER_SCREEN"
 
     const val ROLE_PUCK = 0
     const val ROLE_SPACE = 1
+    const val ROLE_COVER = 2
 
     /** host → app: data = host token (binder), display id, width, height (px). replyTo = host messenger. */
     const val MSG_ATTACH = 1
@@ -43,6 +48,11 @@ object PuckPhoneProtocol {
     const val MSG_SHOW_MODEL = 7
     /** app → host: take the 3D model away. */
     const val MSG_HIDE_MODEL = 8
+    /**
+     * host → app: the folio cover's opening angle, [KEY_OPENING_DEG] (180 opened flat beside the puck,
+     * 90 standing up, 0 closed over it). Sent to an app with a cover screen when it is attached and as it changes.
+     */
+    const val MSG_FOLD = 9
 
     const val WHERE_PUCK = 0
     const val WHERE_SPACE = 1
@@ -65,6 +75,8 @@ object PuckPhoneProtocol {
     const val KEY_MODEL_SIZE_M = "modelSize"
     /** One-way binder calls share about 512 kB per process with everything else in flight; stay well under. */
     const val MAX_MODEL_BYTES = 200_000
+    /** float: degrees, 0 to 180 */
+    const val KEY_OPENING_DEG = "openingDeg"
 
     /** "1280x720" → (1280, 720); null when absent or malformed. */
     fun parseSize(text: String?): Pair<Int, Int>? {

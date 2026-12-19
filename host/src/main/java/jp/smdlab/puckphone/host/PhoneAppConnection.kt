@@ -25,12 +25,14 @@ import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
  *
  * @param onSpaceScreen called when an app is chosen, with its space screen's size in px, or null
  *   when it has none: the host shows, sizes or hides its space panel accordingly.
+ * @param onCoverScreen the same for the folio cover's screen.
  */
 class PhoneAppConnection(
     private val context: Context,
     private val log: (String) -> Unit,
     private val onSpaceScreen: (size: Pair<Int, Int>?) -> Unit = {},
     private val onRequest: (HostRequest) -> Unit = {},
+    private val onCoverScreen: (size: Pair<Int, Int>?) -> Unit = {},
 ) {
     /** One of the app's screens and the SurfaceView it is drawn into. */
     private class Slot(val role: Int) {
@@ -43,7 +45,7 @@ class PhoneAppConnection(
         var isShown = false
     }
 
-    private val slots = mapOf(P.ROLE_PUCK to Slot(P.ROLE_PUCK), P.ROLE_SPACE to Slot(P.ROLE_SPACE))
+    private val slots = listOf(P.ROLE_PUCK, P.ROLE_SPACE, P.ROLE_COVER).associateWith(::Slot)
     private val puck get() = slots.getValue(P.ROLE_PUCK)
     private var generations = 0
 
@@ -51,6 +53,9 @@ class PhoneAppConnection(
     private var bound = false
     private var appIndex = 0
     private var spaceSize: Pair<Int, Int>? = null
+    private var coverSize: Pair<Int, Int>? = null
+    /** The folio cover's opening angle last told, sent again to each app that is shown. */
+    private var openingDeg: Float? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
@@ -72,14 +77,19 @@ class PhoneAppConnection(
         if (found.isEmpty()) return
         val info = found[appIndex.mod(found.size)]
         spaceSize = P.parseSize(info.metaData?.getString(P.META_SPACE_SCREEN))
-        log("app: ${info.name.substringAfterLast('.')} space screen = ${spaceSize ?: "none"}")
+        coverSize = P.parseSize(info.metaData?.getString(P.META_COVER_SCREEN))
+        log("app: ${info.name.substringAfterLast('.')} space screen = ${spaceSize ?: "none"}, cover screen = ${coverSize ?: "none"}")
         onSpaceScreen(spaceSize)
+        onCoverScreen(coverSize)
         val intent = Intent(P.ACTION).setClassName(info.packageName, info.name)
         // Even a bind that returns false must be unbound, so it counts as bound here
         val ok = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         bound = true
         log("app: bind ${info.name.substringAfterLast('.')} = $ok")
-        if (!ok) onSpaceScreen(null) // nothing will draw there
+        if (!ok) { // nothing will draw there
+            onSpaceScreen(null)
+            onCoverScreen(null)
+        }
     }
 
     fun disconnect() {
@@ -104,12 +114,13 @@ class PhoneAppConnection(
 
     /**
      * Called when a screen's surface exists or changes size; asks the app to draw into it once the
-     * app is bound. A space surface is used only when the app has a space screen.
+     * app is bound. A space (cover) surface is used only when the app has a space (cover) screen.
      */
     fun attach(role: Int, surface: SurfaceView) {
         val slot = slots[role] ?: return
         slot.surface = surface
         if (role == P.ROLE_SPACE && spaceSize == null) return
+        if (role == P.ROLE_COVER && coverSize == null) return
         val token = surface.hostToken
         val display = surface.display
         val size = surface.width to surface.height
@@ -157,6 +168,16 @@ class PhoneAppConnection(
         send(msg)
     }
 
+    /** The folio cover's opening angle, degrees (180 flat, 0 closed), to an app with a cover screen. */
+    fun sendFold(degrees: Float) {
+        openingDeg = degrees
+        if (!puck.isShown || coverSize == null) return
+        val msg = Message.obtain(null, P.MSG_FOLD).apply {
+            data = Bundle().apply { putFloat(P.KEY_OPENING_DEG, degrees) }
+        }
+        send(msg)
+    }
+
     /** A reply channel for one attach request. */
     private fun repliesFor(slot: Slot, requested: Int) = Messenger(Handler(Looper.getMainLooper()) { msg ->
         when {
@@ -183,6 +204,8 @@ class PhoneAppConnection(
         slot.shownPackage = pkg
         slot.isShown = true
         log("app: role ${slot.role} shown")
+        // A newly shown app learns how far the cover is open
+        if (slot.role == P.ROLE_PUCK) openingDeg?.let(::sendFold)
     }
 
     /** The app no longer draws into this slot (the surface itself may stay for the next app). */

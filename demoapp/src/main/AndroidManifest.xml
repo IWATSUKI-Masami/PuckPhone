@@ -63,5 +63,17 @@
                 android:name="jp.smdlab.puckphone.SPACE_SCREEN"
                 android:value="1280x960" />
         </service>
+        <service
+            android:name=".FolioAppService"
+            android:exported="true"
+            android:label="手帳型ケースの 2 画面">
+            <intent-filter>
+                <action android:name="jp.smdlab.puckphone.PHONE_APP" />
+            </intent-filter>
+            <!-- The folio case's cover, left of the puck (about 63 x 138 mm, at the puck screen's px per mm) -->
+            <meta-data
+                android:name="jp.smdlab.puckphone.COVER_SCREEN"
+                android:value="600x1300" />
+        </service>
     </application>
 </manifest>

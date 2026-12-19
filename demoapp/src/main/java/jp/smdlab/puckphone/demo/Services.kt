@@ -7,6 +7,7 @@ import jp.smdlab.puckphone.demo.keyboard.MemoView
 import jp.smdlab.puckphone.demo.keyboard.TextEditor
 import jp.smdlab.puckphone.demo.maze.MazeView
 import jp.smdlab.puckphone.demo.album.AlbumApp
+import jp.smdlab.puckphone.demo.folio.FolioApp
 import jp.smdlab.puckphone.demo.video.VideoApp
 
 /** D「パック迷路」: the board on the puck. */
@@ -53,4 +54,8 @@ class MazeAppService : PuckPhoneAppService() {
 
 class MemoAppService : PuckPhoneAppService() {
     override val app = MemoApp()
+}
+
+class FolioAppService : PuckPhoneAppService() {
+    override val app = FolioApp()
 }
