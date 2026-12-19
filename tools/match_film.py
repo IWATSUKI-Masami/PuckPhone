@@ -4,7 +4,7 @@
     python tools/match_film.py image <file> <film> [lens]    # one frame; film = aruco, back, starry or terrazzo
     python tools/match_film.py frames <folder> <film> [lens] # the host's saved frames: found, error, jitter
     python tools/match_film.py video <file> <film> [lens]    # every 5th frame of a video
-    python tools/match_film.py folio <video> <lens>          # a folio case: the cover's opening angle per frame
+    python tools/match_film.py folio <video|folder> <lens>   # a folio case: the cover's opening angle per frame
     python tools/match_film.py simulate-folio                # the same on synthetic views, against the truth
 
 With a lens (lens.json from the AuraCalib app, or its tools/calibrate_lens.py) it also gives the puck's 3D pose (solvePnP on every
@@ -407,17 +407,20 @@ def simulate_folio() -> None:
 
 
 def track_folio(path: str, lens: str) -> None:
-    """Every 5th frame of a video: whether the front film and the cover are found, and the opening angle."""
+    """Every 5th frame of a video, or every frame of a saved folder: whether the front film and the cover
+    are found, and the opening angle."""
+    import os
     finders = (finder("aruco"), finder("flap"))
     k, dist = load_lens(lens)
     rows = []
-    for name, grey in frames_of(path, True):
+    is_folder = os.path.isdir(path)
+    for name, grey in frames_of(path, not is_folder):
         front, cover = folio_poses(grey, finders, k, dist)
         angle = opening_deg(front, cover) if front is not None and cover is not None else None
         rows.append((name, front is not None, cover is not None, angle))
     if not rows:
         raise SystemExit(f"no frames in {path}")
-    out = f"{path.rstrip('/')}_folio.csv"
+    out = f"{path.rstrip('/')}/track_folio.csv" if is_folder else f"{path.rstrip('/')}_folio.csv"
     with open(out, "w", encoding="utf-8") as f:
         f.write("frame,front,cover,opening_deg\n")
         for name, a, b, angle in rows:
