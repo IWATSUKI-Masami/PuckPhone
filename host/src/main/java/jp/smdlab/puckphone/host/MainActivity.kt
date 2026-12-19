@@ -1,6 +1,8 @@
 package jp.smdlab.puckphone.host
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
     /** When the space screen's fly-out from the puck started, or null when it is in place. */
     private var popOutStartNanos: Long? = null
     private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
+    private val camera by lazy { CameraCapture(this, ::log) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -78,6 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        camera.close()
         stage?.close()
         appLink.disconnect()
         super.onDestroy()
@@ -197,6 +201,30 @@ class MainActivity : ComponentActivity() {
         decor.requestPointerCapture()
     }
 
+    /** Runs [action] now if the camera may be used, else asks and runs it once allowed. */
+    private fun withCamera(action: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            runCatching(action).onFailure { log("camera: $it") }
+            return
+        }
+        pendingCamera = action
+        requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+    }
+
+    private var pendingCamera: (() -> Unit)? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != CAMERA_REQUEST) return
+        val action = pendingCamera
+        pendingCamera = null
+        when (grantResults.firstOrNull()) {
+            PackageManager.PERMISSION_GRANTED -> action?.let { withCamera(it) }
+            null -> log("camera: permission request cancelled")
+            else -> log("camera: permission denied (adb shell pm grant jp.smdlab.puckphone.host android.permission.CAMERA)")
+        }
+    }
+
     override fun onPointerCaptureChanged(hasCapture: Boolean) {
         log("main: pointer capture = $hasCapture")
     }
@@ -230,6 +258,8 @@ class MainActivity : ComponentActivity() {
         val appButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Next app") { appLink.switchToNext() })
+            addView(button("Camera info") { withCamera { camera.describe() } })
+            addView(button("Camera rec") { withCamera { camera.toggle() } })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -254,6 +284,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TAG = "PuckPhone"
         private const val MAX_LOG_LINES = 30
+        private const val CAMERA_REQUEST = 7
 
         // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
         const val PHONE_WIDTH_PX = 540
