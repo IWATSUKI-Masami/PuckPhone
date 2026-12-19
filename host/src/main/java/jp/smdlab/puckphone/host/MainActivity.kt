@@ -1,0 +1,194 @@
+package jp.smdlab.puckphone.host
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.util.Log
+import android.view.Choreographer
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.xr.runtime.Session
+import androidx.xr.runtime.SessionCreateSuccess
+import androidx.xr.runtime.math.FloatSize2d
+import androidx.xr.runtime.math.IntSize2d
+import androidx.xr.runtime.math.Pose
+import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.ActivityPanelEntity
+import androidx.xr.scenecore.PanelEntity
+import androidx.xr.scenecore.SpatialCapability
+import androidx.xr.scenecore.scene
+import kotlinx.coroutines.launch
+import kotlin.math.sin
+
+/**
+ * Spike for PuckPhone on XREAL AURA. Checks, on the device:
+ *  1. the puck's trackpad reaches the app as absolute multi-touch under pointer capture,
+ *  2. a spatial panel can be placed and moved every frame in full space,
+ *  3. another app's UI (SurfaceControlViewHost) can be shown in that panel and get touches,
+ *  4. whether ActivityPanelEntity can show another app's activity inside our full space.
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var logView: TextView
+    private lateinit var phone: PhoneScreenView
+    private var session: Session? = null
+    private var phonePanel: PanelEntity? = null
+    private var embeddedPanel: ActivityPanelEntity? = null
+    private var swaying = true
+    private val startNanos = System.nanoTime()
+    private val appLink by lazy { PhoneAppConnection(this, ::log) }
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            placePhonePanel(frameTimeNanos)
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        phone = PhoneScreenView(this, PHONE_WIDTH_PX, PHONE_HEIGHT_PX, appLink, ::log)
+        setContentView(buildControls())
+        lifecycleScope.launch { startSession() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    override fun onPause() {
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        appLink.disconnect()
+        super.onDestroy()
+    }
+
+    private suspend fun startSession() {
+        val result = Session.create(context = this, lifecycleOwner = this)
+        if (result !is SessionCreateSuccess) {
+            log("Session.create failed: $result")
+            return
+        }
+        val s = result.session
+        session = s
+        log("session ok, capabilities=${s.scene.spatialCapabilities.joinToString()}")
+        s.scene.requestFullSpace()
+        phonePanel = PanelEntity.create(
+            session = s,
+            view = phone,
+            dimensions = FloatSize2d(PHONE_WIDTH_M, PHONE_HEIGHT_M),
+            name = "phone",
+            pose = Pose(PHONE_HOME),
+            parent = s.scene.activitySpace,
+        )
+        log("phone panel created")
+        appLink.connect()
+    }
+
+    /** Test 2: move the panel a little every frame (later: follow the tracked puck). */
+    private fun placePhonePanel(frameTimeNanos: Long) {
+        val panel = phonePanel ?: return
+        val t = (frameTimeNanos - startNanos) / 1e9f
+        val dx = if (swaying) SWAY_M * sin(t) else 0f
+        panel.setPose(Pose(Vector3(PHONE_HOME.x + dx, PHONE_HOME.y, PHONE_HOME.z)))
+    }
+
+    /** Test 4: another app's activity in a panel of our own full space. */
+    private fun embedClock() {
+        val s = session ?: return log("no session yet")
+        val canEmbed = SpatialCapability.EMBED_ACTIVITY in s.scene.spatialCapabilities
+        log("EMBED_ACTIVITY capability: $canEmbed")
+        runCatching {
+            embeddedPanel?.parent = null
+            val panel = ActivityPanelEntity.create(
+                session = s,
+                pixelDimensions = IntSize2d(900, 700),
+                name = "embedded",
+                pose = Pose(Vector3(0.45f, 0f, -0.9f)),
+                parent = s.scene.activitySpace,
+            )
+            panel.startActivity(clockIntent())
+            embeddedPanel = panel
+            log("ActivityPanelEntity.startActivity(clock) called")
+        }.onFailure { log("embed failed: $it") }
+    }
+
+    /** Test 1, fallback: take the capture with the main panel's window and draw on the phone. */
+    private fun captureFromMainWindow() {
+        val decor = window.decorView
+        decor.setOnCapturedPointerListener { _, event -> phone.onTrackpad(event) }
+        log("main: hasWindowFocus=${decor.hasWindowFocus()} → requestPointerCapture")
+        decor.requestPointerCapture()
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        log("main: pointer capture = $hasCapture")
+    }
+
+    private fun clockIntent() = Intent(Intent.ACTION_MAIN).apply {
+        setClassName("com.google.android.deskclock", "com.android.deskclock.DeskClock")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun buildControls(): LinearLayout {
+        logView = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.BLACK)
+        }
+        fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+            text = label
+            setOnClickListener { onClick() }
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(button("Capture (phone)") { phone.startCapture() })
+            addView(button("Capture (main)") { captureFromMainWindow() })
+            addView(button("Release") {
+                phone.stopCapture()
+                window.decorView.releasePointerCapture()
+            })
+            addView(button("Sway") { swaying = !swaying })
+            addView(button("Embed clock") { embedClock() })
+            addView(button("Launch clock") { startActivity(clockIntent()) })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP
+            setBackgroundColor(Color.WHITE)
+            setPadding(24, 24, 24, 24)
+            addView(TextView(context).apply { text = "PuckPhone spike"; textSize = 20f; setTextColor(Color.BLACK) })
+            addView(buttons)
+            addView(ScrollView(context).apply { addView(logView) })
+        }
+    }
+
+    fun log(message: String) {
+        Log.i(TAG, message)
+        runOnUiThread {
+            val lines = (logView.text.toString().lines().takeLast(MAX_LOG_LINES - 1) + message)
+            logView.text = lines.joinToString("\n")
+        }
+    }
+
+    companion object {
+        const val TAG = "PuckPhone"
+        private const val MAX_LOG_LINES = 30
+
+        // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
+        const val PHONE_WIDTH_PX = 540
+        const val PHONE_HEIGHT_PX = 1220
+        private const val PHONE_WIDTH_M = 0.116f
+        private const val PHONE_HEIGHT_M = 0.262f
+        private val PHONE_HOME = Vector3(-0.25f, -0.05f, -0.7f)
+        private const val SWAY_M = 0.08f
+    }
+}
