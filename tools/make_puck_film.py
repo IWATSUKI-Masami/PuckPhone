@@ -10,7 +10,8 @@ the detector needs between them) and one module in from the film's edge (the puc
 Dictionary ArUco 4x4_100. Its first 50 codes are 4x4_50's, so one detector reads these and
 TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Page 1 (main): 2 x 5 markers of 21 mm, ids 24..33, in three outline sizes (56x129, 58x131, 60x133).
-  Page 2 (more, smaller): 3 x 7 markers of 15 mm, ids 50..70; and a short strip to test tracking.
+  Page 2 (more, smaller): 3 x 7 markers of 15 mm, ids 50..70.
+  Pages 3-4: original patterns (film_patterns.py), to try tracking the design itself, no ArUco.
 Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
 Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
 Everything is vector, so it prints sharp at 100 %.
@@ -18,6 +19,8 @@ Everything is vector, so it prints sharp at 100 %.
 import sys
 
 import cv2
+
+from film_patterns import FRAME_H, FRAME_W, PATTERNS, Circle, Pattern
 
 DICTIONARY = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100)
 MODULES = 6  # 4x4 bits and a one-module black border
@@ -46,10 +49,13 @@ class Page:
 
     def rounded(self, x: float, y: float, w: float, h: float, r: float, grey: float = 0.55) -> None:
         """A cut line: a thin dashed rounded rectangle."""
+        self.ops.append(f"{grey:.2f} G {pt(0.25)} w [{pt(1.5)} {pt(1.0)}] 0 d " + self.rounded_path(x, y, w, h, r) + " S [] 0 d")
+
+    def rounded_path(self, x: float, y: float, w: float, h: float, r: float) -> str:
         k = 0.5523 * r  # Bezier handle for a quarter circle
         X, Y, W, H = x, self.y(y + h), w, h
         p = lambda a, b: f"{pt(a)} {pt(b)}"  # noqa: E731
-        path = [
+        return " ".join([
             f"{p(X + r, Y)} m",
             f"{p(X + W - r, Y)} l",
             f"{p(X + W - r + k, Y)} {p(X + W, Y + r - k)} {p(X + W, Y + r)} c",
@@ -59,8 +65,33 @@ class Page:
             f"{p(X + r - k, Y + H)} {p(X, Y + H - r + k)} {p(X, Y + H - r)} c",
             f"{p(X, Y + r)} l",
             f"{p(X, Y + r - k)} {p(X + r - k, Y)} {p(X + r, Y)} c",
-        ]
-        self.ops.append(f"{grey:.2f} G {pt(0.25)} w [{pt(1.5)} {pt(1.0)}] 0 d " + " ".join(path) + " h S [] 0 d")
+        ]) + " h"
+
+    def patterned(self, x: float, y: float, w: float, h: float, pattern: Pattern) -> None:
+        """The middle w x h mm of the pattern, clipped to the film's rounded outline."""
+        ox, oy = x - (FRAME_W - w) / 2, y - (FRAME_H - h) / 2
+        self.ops.append("q " + self.rounded_path(x, y, w, h, CORNER_RADIUS_MM) + " W n")
+        self.rect(x, y, w, h, pattern.background)
+        for s in pattern.shapes:
+            if isinstance(s, Circle):
+                self.circle(ox + s.x, oy + s.y, s.r, s.grey)
+            else:
+                pts = [(ox + px, self.y(oy + py)) for px, py in s.points]
+                path = f"{pt(pts[0][0])} {pt(pts[0][1])} m " + " ".join(f"{pt(a)} {pt(b)} l" for a, b in pts[1:])
+                self.ops.append(f"{s.grey:.2f} g {path} h f")
+        self.ops.append("Q")
+
+    def circle(self, cx: float, cy: float, r: float, grey: float) -> None:
+        k = 0.5523 * r
+        X, Y = cx, self.y(cy)
+        p = lambda a, b: f"{pt(a)} {pt(b)}"  # noqa: E731
+        self.ops.append(
+            f"{grey:.2f} g {p(X + r, Y)} m "
+            f"{p(X + r, Y + k)} {p(X + k, Y + r)} {p(X, Y + r)} c "
+            f"{p(X - k, Y + r)} {p(X - r, Y + k)} {p(X - r, Y)} c "
+            f"{p(X - r, Y - k)} {p(X - k, Y - r)} {p(X, Y - r)} c "
+            f"{p(X + k, Y - r)} {p(X + r, Y - k)} {p(X + r, Y)} c f"
+        )
 
     def text(self, x: float, y: float, size_pt: float, s: str, grey: float = 0.0) -> None:
         s = s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -160,6 +191,23 @@ def page_many() -> Page:
     return page
 
 
+def page_pattern(pattern: Pattern) -> Page:
+    page = Page()
+    page.text(12, 12, 11, f"PuckPhone film - original pattern, no ArUco: {pattern.title}.")
+    page.text(12, 17, 8, "A trial of tracking the design itself. The same pattern in three sizes (the middle of one frame).")
+    x = 12.0
+    for w, h in ((56, 129), (58, 131), (60, 133)):
+        page.patterned(x, 26, w, h, pattern)
+        page.rounded(x, 26, w, h, CORNER_RADIUS_MM)
+        page.text(x + w / 2 - 4, 24.5, 6.5, "TOP ^", grey=0.45)
+        page.text(x, 26 + h + 4, 6.5, f"{w:g} x {h:g} mm, {pattern.name}", grey=0.45)
+        x += w + 7
+    page.scale_bar(12, 180)
+    page.text(12, 193, 9, "To compare with the ArUco film: record the AURA camera with the puck in hand,")
+    page.text(12, 199, 9, f"then match the frames on a PC against docs/film_patterns/{pattern.name}.png (tools/match_film.py).")
+    return page
+
+
 def write_pdf(path: str, pages: list[Page]) -> None:
     objects: list[bytes] = []
 
@@ -197,5 +245,5 @@ if __name__ == "__main__":
     # 4x4_100 must extend 4x4_50, so TekkyuAR's detector and ids stay valid
     small = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     assert (DICTIONARY.bytesList[:50] == small.bytesList).all()
-    write_pdf(sys.argv[1], [page_main(), page_many()])
+    write_pdf(sys.argv[1], [page_main(), page_many(), *map(page_pattern, PATTERNS)])
     print(sys.argv[1])
