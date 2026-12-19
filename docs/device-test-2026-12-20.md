@@ -28,6 +28,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 & $adb install -r PuckPhone\host\build\outputs\apk\debug\host-debug.apk
 # 許可のダイアログはグラスで押しにくいので、先に許可しておく
 & $adb shell pm grant jp.smdlab.auracalib android.permission.CAMERA
+& $adb shell pm grant jp.smdlab.auracalib android.permission.HEAD_TRACKING
 & $adb shell pm grant jp.smdlab.puckphone.demo android.permission.READ_MEDIA_IMAGES
 & $adb shell pm grant jp.smdlab.puckphone.demo android.permission.READ_MEDIA_VIDEO
 ```
@@ -53,6 +54,12 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
    - [ ] ボードを 50 cm くらいに置き、巻尺の距離と画面の距離：巻尺　　　mm ／ 画面　　　mm（差が 2% 以内なら焦点距離は良い）
    - [ ] ボードの橙のマス目が、実物に重なるか。ずれ：中央　　　px ／ 隅　　　px（1 px 未満なら良い）
    - [ ] 補正なしでの「歪みを無視すると」のずれ：　　　px
+
+7. 「目の位置合わせ」（時間があれば。10 分）。許可が出ないときは `& $adb shell pm grant jp.smdlab.auracalib android.permission.HEAD_TRACKING`
+   - ボードを壁に貼り、50 cm〜1 m 離れて立つ。画面上の指示どおり、ボードを見たまま頭の向きと位置を変えて止める（16 回）
+   - [ ] 頭の追跡が動いたか（ログに「頭の追跡を開始」。「頭の位置が取れていない」のままでないか）
+   - [ ] カメラの位置：右　　cm、上　　cm、後ろ　　cm
+   - [ ] ボードの位置のばらつき：　　mm、　　°（5 mm 未満なら良好）
 
 うまく動かないときは、「生画像の録画」を押してボードをあちこちで1〜2分見せ、PC で計算する（README の「PC で」）。
 
