@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private var swaying = true
     private val startNanos = System.nanoTime()
     private val appLink by lazy { PhoneAppConnection(this, ::log) }
+    private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -60,9 +61,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Choreographer.getInstance().postFrameCallback(frameCallback)
+        tilt.start()
     }
 
     override fun onPause() {
+        tilt.stop()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onPause()
     }
@@ -160,6 +163,10 @@ class MainActivity : ComponentActivity() {
             addView(button("Embed clock") { embedClock() })
             addView(button("Launch clock") { startActivity(clockIntent()) })
         }
+        val appButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(button("Next app") { appLink.switchToNext() })
+        }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
@@ -167,6 +174,7 @@ class MainActivity : ComponentActivity() {
             setPadding(24, 24, 24, 24)
             addView(TextView(context).apply { text = "PuckPhone spike"; textSize = 20f; setTextColor(Color.BLACK) })
             addView(buttons)
+            addView(appButtons)
             addView(ScrollView(context).apply { addView(logView) })
         }
     }

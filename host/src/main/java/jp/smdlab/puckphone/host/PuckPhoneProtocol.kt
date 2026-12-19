@@ -15,6 +15,11 @@ object PuckPhoneProtocol {
     const val MSG_TOUCH = 3
     /** host → app: the screen goes away. */
     const val MSG_DETACH = 4
+    /**
+     * host → app: the world's gravity in the puck's screen frame (x right, y down the screen,
+     * z out of the screen toward the eyes), m/s², about 9.81 long. Sent while the puck's pose is known.
+     */
+    const val MSG_GRAVITY = 5
 
     const val KEY_HOST_TOKEN = "hostToken"
     const val KEY_DISPLAY_ID = "displayId"
@@ -22,4 +27,6 @@ object PuckPhoneProtocol {
     const val KEY_HEIGHT = "height"
     const val KEY_SURFACE_PACKAGE = "surfacePackage"
     const val KEY_EVENT = "event"
+    /** float[3]: x, y, z */
+    const val KEY_GRAVITY = "gravity"
 }

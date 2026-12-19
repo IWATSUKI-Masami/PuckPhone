@@ -26,7 +26,7 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 | モジュール | パッケージ | 中身 |
 |---|---|---|
 | `host` | `jp.smdlab.puckphone.host` | ホストアプリ。Jetpack XR SceneCore 1.0.1 で Full Space に入り、パックの比率のパネルを出す |
-| `demoapp` | `jp.smdlab.puckphone.demo` | 対応アプリの最小例（カウンター）。`SurfaceControlViewHost` でホストのパネルに UI を描く |
+| `demoapp` | `jp.smdlab.puckphone.demo` | 対応アプリのデモ2本（パック迷路・メモ）。`SurfaceControlViewHost` でホストのパネルに UI を描く。対応アプリは `PuckPhoneAppService` を継承し、`createScreen` で画面を返すだけでよい。ふつうのスマホで試せるプレビュー（ランチャーの「PuckPhone Demo」）付き |
 
 ### 対応アプリとの通信（spike 版）
 
@@ -38,18 +38,19 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 | `MSG_SURFACE_PACKAGE` | アプリ → ホスト | `SurfacePackage`（ホストは `setChildSurfacePackage` で表示） |
 | `MSG_TOUCH` | ホスト → アプリ | トラックパッドのタッチを画面の px に直した `MotionEvent` |
 | `MSG_DETACH` | ホスト → アプリ | 画面がなくなった |
+| `MSG_GRAVITY` | ホスト → アプリ | パックから見た重力（x 右・y 画面の下・z 画面の手前、m/s²）。今はパック本体のセンサーから送る。将来はマーカー追跡の姿勢から送る |
 
 ## 検証すること（host の画面のボタン）
 
 1. **トラックパッド**：「Capture (phone)」／「Capture (main)」で pointer capture。指が黄色い丸で出て、座標がログに出るか
 2. **パネルの移動**：パネルが毎フレーム左右に揺れるか（「Sway」で止める）
-3. **対応アプリの埋め込み**：青いカウンター画面がパネルに出て、トラックパッドで「+1」が押せるか
+3. **対応アプリの埋め込み**：迷路の画面がパネルに出て、トラックパッドでなぞると壁が引けるか。「Next app」でメモに切り替わり、キーが打てるか。ログの `tilt:` で、パックに重力センサーがあるか、軸の向きが合っているか
 4. **`ActivityPanelEntity`**：「Embed clock」で、時計アプリを自分の Full Space のパネル内に開けるか。
    開ければ、上の制約を回避できる可能性がある（比較用に「Launch clock」はふつうの起動）
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、48 件）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、51 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|

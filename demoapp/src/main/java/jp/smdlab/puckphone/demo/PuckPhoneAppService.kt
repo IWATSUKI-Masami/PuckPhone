@@ -1,8 +1,8 @@
 package jp.smdlab.puckphone.demo
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -10,32 +10,39 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.RemoteException
 import android.util.Log
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceControlViewHost
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import jp.smdlab.puckphone.demo.maze.Vec3
 import jp.smdlab.puckphone.demo.PuckPhoneProtocol as P
 
+/** A screen that wants the puck's tilt (the maze). */
+interface GravityListener {
+    /** The world's gravity in the puck's screen frame (x right, y down, z out of the screen), m/s². */
+    fun onGravity(gravity: Vec3)
+}
+
 /**
- * A minimal PuckPhone app: draws a counter UI into the host's window with SurfaceControlViewHost
- * and takes the touches the host forwards from the puck's trackpad.
+ * The app's side of the PuckPhone protocol: draws [createScreen] into the host's window with
+ * SurfaceControlViewHost and passes on the touches and the tilt the host sends.
+ * A PuckPhone app is a service with the action [P.ACTION] that extends this class.
  */
-class DemoPhoneAppService : Service() {
+abstract class PuckPhoneAppService : Service() {
 
     private var viewHost: SurfaceControlViewHost? = null
-    private var root: View? = null
-    private var count = 0
+    private var screen: View? = null
+
+    /** The app's phone screen; it fills the size the host asks for. */
+    protected abstract fun createScreen(context: Context): View
 
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
             when (msg.what) {
                 P.MSG_ATTACH -> attach(msg.data, msg.replyTo)
                 P.MSG_TOUCH -> touch(msg.data)
+                P.MSG_GRAVITY -> gravity(msg.data)
                 P.MSG_DETACH -> detach()
                 else -> super.handleMessage(msg)
             }
@@ -60,60 +67,39 @@ class DemoPhoneAppService : Service() {
             return
         }
         detach()
-        val view = buildUi()
+        val view = createScreen(this)
         val host = SurfaceControlViewHost(this, display, hostToken)
         host.setView(view, width, height)
         viewHost = host
-        root = view
+        screen = view
         val reply = Message.obtain(null, P.MSG_SURFACE_PACKAGE).apply {
             this.data = Bundle().apply { putParcelable(P.KEY_SURFACE_PACKAGE, host.surfacePackage) }
         }
-        replyTo.send(reply)
-        Log.i(TAG, "attached ${width}x$height on display ${display.displayId}")
+        try {
+            replyTo.send(reply)
+        } catch (e: RemoteException) {
+            Log.w(TAG, "attach: the host is gone", e)
+            detach()
+            return
+        }
+        Log.i(TAG, "${javaClass.simpleName}: attached ${width}x$height on display ${display.displayId}")
     }
 
     private fun touch(data: Bundle) {
         val event = data.getParcelable(P.KEY_EVENT, MotionEvent::class.java) ?: return
-        root?.dispatchTouchEvent(event)
+        screen?.dispatchTouchEvent(event)
         event.recycle()
+    }
+
+    private fun gravity(data: Bundle) {
+        val g = data.getFloatArray(P.KEY_GRAVITY)?.takeIf { it.size == 3 } ?: return
+        (screen as? GravityListener)?.onGravity(Vec3(g[0], g[1], g[2]))
     }
 
     private fun detach() {
         viewHost?.release()
         viewHost = null
-        root = null
-    }
-
-    private fun buildUi(): View {
-        val counter = TextView(this).apply {
-            textSize = 64f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            text = count.toString()
-        }
-        val button = Button(this).apply {
-            text = "+1"
-            textSize = 28f
-            setOnClickListener {
-                count += 1
-                counter.text = count.toString()
-            }
-        }
-        val title = TextView(this).apply {
-            text = "PuckPhone Demo\n(別アプリのUI)"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(30, 110, 200))
-            val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-            addView(title, LinearLayout.LayoutParams(wrap, wrap))
-            addView(counter, LinearLayout.LayoutParams(wrap, wrap))
-            addView(button, LinearLayout.LayoutParams(wrap, wrap))
-        }
+        screen = null
     }
 
     private companion object {
