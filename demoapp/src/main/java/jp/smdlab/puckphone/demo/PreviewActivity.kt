@@ -1,5 +1,6 @@
 package jp.smdlab.puckphone.demo
 
+import android.Manifest
 import android.app.Activity
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -11,6 +12,8 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import jp.smdlab.puckphone.demo.video.VideoApp
+import jp.smdlab.puckphone.demo.video.VideoLibrary
 
 /**
  * The PuckPhone screens on an ordinary phone, without AURA: the phone's touchscreen stands in for
@@ -21,6 +24,7 @@ class PreviewActivity : Activity(), SensorEventListener {
 
     private lateinit var container: FrameLayout
     private val screens = mutableListOf<View>()
+    private var current: PuckPhoneApp? = null
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +34,7 @@ class PreviewActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
             addView(button("パック迷路") { show(MazeApp()) })
             addView(button("メモ") { show(MemoApp()) })
+            addView(button("動画") { show(VideoApp(this@PreviewActivity)) })
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -38,6 +43,13 @@ class PreviewActivity : Activity(), SensorEventListener {
             addView(container, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
         show(MazeApp())
+        // F reads the device's videos; the services cannot ask, so the preview asks once for all
+        if (!VideoLibrary.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_VIDEO), 1)
+    }
+
+    override fun onDestroy() {
+        current?.close()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -59,6 +71,8 @@ class PreviewActivity : Activity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
     private fun show(app: PuckPhoneApp) {
+        current?.close()
+        current = app
         container.removeAllViews()
         screens.clear()
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

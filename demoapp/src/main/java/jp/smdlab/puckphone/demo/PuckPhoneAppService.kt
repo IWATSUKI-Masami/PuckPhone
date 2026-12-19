@@ -37,6 +37,9 @@ interface PuckPhoneApp {
 
     /** The space screen was taken down; drop any reference to it. */
     fun onSpaceScreenGone() = Unit
+
+    /** The app is done (its service ends): release players and the like. */
+    fun close() = Unit
 }
 
 /**
@@ -70,6 +73,7 @@ abstract class PuckPhoneAppService : Service() {
 
     override fun onDestroy() {
         shown.keys.toList().forEach(::detach)
+        app.close()
         super.onDestroy()
     }
 

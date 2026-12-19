@@ -6,6 +6,7 @@ import jp.smdlab.puckphone.demo.keyboard.MemoSpaceView
 import jp.smdlab.puckphone.demo.keyboard.MemoView
 import jp.smdlab.puckphone.demo.keyboard.TextEditor
 import jp.smdlab.puckphone.demo.maze.MazeView
+import jp.smdlab.puckphone.demo.video.VideoApp
 
 /** D「パック迷路」: the board on the puck. */
 class MazeApp : PuckPhoneApp {
@@ -35,6 +36,10 @@ class MemoApp : PuckPhoneApp {
     override fun onSpaceScreenGone() {
         space = null
     }
+}
+
+class VideoAppService : PuckPhoneAppService() {
+    override val app by lazy { VideoApp(this) }
 }
 
 class MazeAppService : PuckPhoneAppService() {
