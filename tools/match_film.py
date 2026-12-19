@@ -5,7 +5,7 @@
     python tools/match_film.py frames <folder> <film> [lens] # the host's saved frames: found, error, jitter
     python tools/match_film.py video <file> <film> [lens]    # every 5th frame of a video
 
-With a lens (lens.json from calibrate_lens.py) it also gives the puck's 3D pose (solvePnP on every
+With a lens (lens.json from the AuraCalib app, or its tools/calibrate_lens.py) it also gives the puck's 3D pose (solvePnP on every
 point found), the reprojection error, and how much the pose jumps between frames while the puck is
 held still: the jitter the screen drawn on the puck would show.
 

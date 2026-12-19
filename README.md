@@ -94,38 +94,25 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 
 重ね合わせの精度には、校正が2つ要る。①カメラのレンズ（焦点距離・中心・歪み）。②カメラと目の位置関係。
 ①がずれると、追跡が完璧でもパックの距離や傾きを誤る。歪みは視野の端で大きくなる。
-②は光学透過なので要る（TekkyuAR の指先で角を触る校正と同じ問題）。ここでは①と、フィルム比較用の撮影を扱う。
+②は光学透過なので要る（TekkyuAR の指先で角を触る校正と同じ問題）。
 
-host の画面のボタン（初回はカメラの許可を求める。ダイアログが押せなければ `adb shell pm grant jp.smdlab.puckphone.host android.permission.CAMERA`）：
+①と撮影は、独立したアプリ **AuraCalib**（`../AuraCalib`）で行う。結果は AURA 上のどのアプリからも
+`content://jp.smdlab.auracalib.lens/camera` で読める（PuckPhone も TekkyuAR も同じ値を使う）。手順と読み方は AuraCalib の README。
 
-- **Camera info**：カメラが自分で持つ校正値（`LENS_INTRINSIC_CALIBRATION`、`LENS_DISTORTION`、カメラの位置）をログに出し、
-  `captures/camera_info.json` に書く。値があれば、自分で測った値と比べる基準になる
-- **Camera rec**：押すたびに開始と停止が切り替わる。グラスのカメラの**生画像**（1280×720、カメラ側の歪み補正はオフ）を、
-  0.2 秒ごとに JPEG で `captures/<日時>/` に保存する（最大 1500 枚）。カメラが作った全フレームの露出・ISO・ピント・歪み補正の有無は `results.csv` に残り、
-  `frames.csv` の時刻で突き合わせられる（歪み補正を切れないカメラなら、ログにそう出る）。
-  画面録画はずれて合成されたパススルー映像なので、校正と比較には使わない
-
-実機での手順（1回の撮影ごとに Camera rec を押して止める）：
-
-1. **レンズ**：TekkyuAR のボード `AuraSandbox/Docs/TekkyuAR_LensBoard_7x5_33mm.pdf` を実寸で印刷し、平らな板に貼る。
-   視野の**四隅と縁**を含むあちこちで、いろいろな向きに傾けて、1か所ごとに少し止める（1〜2分）
-2. **フィルム（静止）**：フィルムを貼ったパックを手で持ち、40 cm ほど先で 10 秒ほど止める。手の震えと追跡の揺れを測る
-3. **フィルム（動き）**：ふつうに操作するように動かす。視野の端、遠く、親指で隠す、を含める。ArUco と星空柄を同じように撮る
-
-PC で（`adb pull /sdcard/Android/data/jp.smdlab.puckphone.host/files/captures`）：
+フィルムの比較（PC）：AuraCalib の「生画像の録画」で撮り、校正結果と一緒に取り込む。
 
 ```powershell
-python tools/calibrate_lens.py captures/<レンズの撮影>                         # lens.json と undistorted.jpg
-python tools/match_film.py frames captures/<フィルムの撮影> starry captures/<レンズの撮影>/lens.json
-python tools/match_film.py frames captures/<フィルムの撮影> aruco  captures/<レンズの撮影>/lens.json
+& $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/captures
+& $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/lens.json
+python tools/match_film.py frames captures/<フィルムの撮影> starry lens.json
+python tools/match_film.py frames captures/<フィルムの撮影> aruco  lens.json
 ```
 
-- `calibrate_lens.py`：誤差（rms、0.5 px 未満が目安）、画角、歪み、視野の 3×3 の区画ごとの角の数（端も 0 でないこと）を出す。
-  `camera_info.json` があれば、カメラ自身の値を撮った画像の大きさに直して並べる。
-  `simulate` で、歪みのある合成画像 40 枚から、焦点距離と中心を誤差 1.2 px 以内で求め直せることを確かめてある
 - `match_film.py frames`：見つかった割合、再投影の誤差、距離、**1枚ごとの姿勢の跳び**（静止の撮影ではこれが画面の揺れ）を出し、
-  1枚ごとの値を `track_<柄>.csv` に書く。視野の端で静止させた合成画像では、歪みを入れると誤差 0.37 px、揺れ 0.25°。
-  歪みを無視すると、誤差が 0.84 px、距離が 36 mm、揺れが約 2 倍に悪化した（校正の効果）
+  1枚ごとの値を `track_<柄>.csv` に書く。撮り方は、①パックを 40 cm ほど先で 10 秒ほど静止、②ふつうに操作するように動かす
+  （視野の端、遠く、親指で隠す、を含める）。ArUco と星空柄を同じように撮る
+- 視野の端で静止させた合成画像では、歪みを入れると誤差 0.37 px、揺れ 0.25°。歪みを無視すると、
+  誤差が 0.84 px、距離が 36 mm、揺れが約 2 倍に悪化した（校正の効果）
 
 ## ビルド
 
