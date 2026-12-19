@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- F: the device's videos (the screen recordings on AURA) -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
     <application
         android:label="@string/app_name"
@@ -49,6 +50,18 @@
             <meta-data
                 android:name="jp.smdlab.puckphone.SPACE_SCREEN"
                 android:value="1280x720" />
+        </service>
+        <service
+            android:name=".AlbumAppService"
+            android:exported="true"
+            android:label="飛び出すアルバム">
+            <intent-filter>
+                <action android:name="jp.smdlab.puckphone.PHONE_APP" />
+            </intent-filter>
+            <!-- The photo flicked out of the puck -->
+            <meta-data
+                android:name="jp.smdlab.puckphone.SPACE_SCREEN"
+                android:value="1280x960" />
         </service>
     </application>
 </manifest>

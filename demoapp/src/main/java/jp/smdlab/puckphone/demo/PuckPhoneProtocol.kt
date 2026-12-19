@@ -31,6 +31,22 @@ object PuckPhoneProtocol {
      */
     const val MSG_GRAVITY = 5
 
+    // app → host requests, sent to the messenger the puck screen's ATTACH came with
+
+    /** app → host: fly the space screen out of the puck to its place in space (the "pop out"). */
+    const val MSG_POP_OUT = 6
+    /**
+     * app → host: show a 3D model (glTF binary, [KEY_MODEL_BYTES], at most [MAX_MODEL_BYTES]), [KEY_MODEL_WHERE]
+     * on the puck (standing on its screen, [KEY_MODEL_SIZE_M] tall) or in space (that size).
+     * One model at a time; [KEY_MODEL_KEY] names it, so the host can keep it loaded.
+     */
+    const val MSG_SHOW_MODEL = 7
+    /** app → host: take the 3D model away. */
+    const val MSG_HIDE_MODEL = 8
+
+    const val WHERE_PUCK = 0
+    const val WHERE_SPACE = 1
+
     const val KEY_HOST_TOKEN = "hostToken"
     const val KEY_DISPLAY_ID = "displayId"
     const val KEY_WIDTH = "width"
@@ -41,6 +57,14 @@ object PuckPhoneProtocol {
     const val KEY_GRAVITY = "gravity"
     /** int: [ROLE_PUCK] or [ROLE_SPACE] */
     const val KEY_ROLE = "role"
+    const val KEY_MODEL_BYTES = "modelBytes"
+    const val KEY_MODEL_KEY = "modelKey"
+    /** int: [WHERE_PUCK] or [WHERE_SPACE] */
+    const val KEY_MODEL_WHERE = "modelWhere"
+    /** float: the model's largest side, m */
+    const val KEY_MODEL_SIZE_M = "modelSize"
+    /** One-way binder calls share about 512 kB per process with everything else in flight; stay well under. */
+    const val MAX_MODEL_BYTES = 200_000
 
     /** "1280x720" → (1280, 720); null when absent or malformed. */
     fun parseSize(text: String?): Pair<Int, Int>? {

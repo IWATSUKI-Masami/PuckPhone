@@ -43,12 +43,16 @@ class MainActivity : ComponentActivity() {
     private var embeddedPanel: ActivityPanelEntity? = null
     private var swaying = true
     private val startNanos = System.nanoTime()
-    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen) }
+    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest) }
+    private var stage: ModelStage? = null
+    /** When the space screen's fly-out from the puck started, or null when it is in place. */
+    private var popOutStartNanos: Long? = null
     private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             placePhonePanel(frameTimeNanos)
+            flySpacePanel(frameTimeNanos)
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stage?.close()
         appLink.disconnect()
         super.onDestroy()
     }
@@ -105,12 +110,18 @@ class MainActivity : ComponentActivity() {
             pose = Pose(SPACE_HOME),
             parent = s.scene.activitySpace,
         ).also { it.setEnabled(false) }
+        stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
         appLink.connect()
     }
 
     /** The app chosen has a space screen of this size in px (null: none): show it in space, or hide the panel. */
     private fun showSpaceScreen(size: Pair<Int, Int>?) {
+        // A new app was chosen: the last one's models and fly-out are done
+        stage?.forget()
+        popOutStartNanos = null
         val panel = spacePanel ?: return log("space: no panel yet")
+        panel.setPose(Pose(SPACE_HOME))
+        panel.setScale(1f)
         if (size == null) {
             panel.setEnabled(false)
             return
@@ -121,6 +132,33 @@ class MainActivity : ComponentActivity() {
         panel.setEnabled(true)
         log("space: ${w}x$h px, %.2f x %.2f m".format(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M))
         spaceScreen.attachIfReady()
+    }
+
+    private fun onAppRequest(request: HostRequest) {
+        when (request) {
+            HostRequest.PopOut -> popOut()
+            is HostRequest.ShowModel -> stage?.show(request.key, request.glb, request.where, request.sizeM)
+                ?: log("model: no session yet")
+            HostRequest.HideModel -> stage?.hide()
+        }
+    }
+
+    /** The space screen flies out of the puck screen to its place, growing as it goes. */
+    private fun popOut() {
+        val panel = spacePanel ?: return
+        if (!panel.isEnabled()) return log("pop out: the app has no space screen")
+        popOutStartNanos = System.nanoTime()
+    }
+
+    private fun flySpacePanel(frameTimeNanos: Long) {
+        val start = popOutStartNanos ?: return
+        val panel = spacePanel ?: return
+        val from = phonePanel?.getPose()?.translation ?: SPACE_HOME
+        val t = ((frameTimeNanos - start) / 1e9f / POP_OUT_SECONDS).coerceIn(0f, 1f)
+        val eased = 1f - (1f - t) * (1f - t) * (1f - t) // fast out of the puck, settling into place
+        panel.setPose(Pose(from + (SPACE_HOME - from) * eased))
+        panel.setScale(POP_OUT_START_SCALE + (1f - POP_OUT_START_SCALE) * eased)
+        if (t >= 1f) popOutStartNanos = null
     }
 
     /** Test 2: move the panel a little every frame (later: follow the tracked puck). */
@@ -230,5 +268,8 @@ class MainActivity : ComponentActivity() {
         private val SPACE_DEFAULT_PX = 1280 to 720
         /** 1280 px wide is 0.8 m, about 40° at 1.1 m: inside AURA's field of view. */
         private const val SPACE_PX_PER_M = 1600f
+        private const val POP_OUT_SECONDS = 0.6f
+        /** About the puck screen's width over the space screen's. */
+        private const val POP_OUT_START_SCALE = 0.15f
     }
 }

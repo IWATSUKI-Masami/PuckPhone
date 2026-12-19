@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.os.TransactionTooLargeException
 import android.util.Log
 import android.view.MotionEvent
 import android.view.SurfaceControlViewHost
@@ -40,6 +41,60 @@ interface PuckPhoneApp {
 
     /** The app is done (its service ends): release players and the like. */
     fun close() = Unit
+
+    /** The host to ask for space effects, given while the puck screen is shown; null when it goes. */
+    fun onHost(host: PuckHost?) = Unit
+}
+
+/** What an app may ask of the host, beyond drawing its screens. */
+interface PuckHost {
+    /** Fly the space screen out of the puck to its place in space. */
+    fun popOut()
+
+    /**
+     * Show a 3D model (glTF binary) on the puck, standing on its screen, or in space.
+     * @param key names the model, so the host can keep it loaded
+     * @param sizeM the model's largest side, m
+     */
+    fun showModel(key: String, glb: ByteArray, where: Int, sizeM: Float)
+
+    fun hideModel()
+}
+
+/** [PuckHost] over the messenger the host attached the puck screen with. */
+private class MessengerHost(private val host: Messenger) : PuckHost {
+    override fun popOut() = send(Message.obtain(null, P.MSG_POP_OUT))
+
+    override fun showModel(key: String, glb: ByteArray, where: Int, sizeM: Float) {
+        if (glb.size > P.MAX_MODEL_BYTES) {
+            Log.w(TAG, "model $key is ${glb.size} bytes, over ${P.MAX_MODEL_BYTES}: not sent")
+            return
+        }
+        send(Message.obtain(null, P.MSG_SHOW_MODEL).apply {
+            data = Bundle().apply {
+                putString(P.KEY_MODEL_KEY, key)
+                putByteArray(P.KEY_MODEL_BYTES, glb)
+                putInt(P.KEY_MODEL_WHERE, where)
+                putFloat(P.KEY_MODEL_SIZE_M, sizeM)
+            }
+        })
+    }
+
+    override fun hideModel() = send(Message.obtain(null, P.MSG_HIDE_MODEL))
+
+    private fun send(msg: Message) {
+        try {
+            host.send(msg)
+        } catch (e: TransactionTooLargeException) {
+            Log.w(TAG, "message ${msg.what} too large for the binder", e)
+        } catch (e: RemoteException) {
+            Log.w(TAG, "host gone", e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "PuckPhoneDemo"
+    }
 }
 
 /**
@@ -72,8 +127,9 @@ abstract class PuckPhoneAppService : Service() {
     override fun onBind(intent: Intent): IBinder = messenger.binder
 
     override fun onDestroy() {
-        shown.keys.toList().forEach(::detach)
+        // close first, while the app can still reach the host (to take its 3D model away)
         app.close()
+        shown.keys.toList().forEach(::detach)
         super.onDestroy()
     }
 
@@ -113,6 +169,7 @@ abstract class PuckPhoneAppService : Service() {
             detach(role)
             return
         }
+        if (role == P.ROLE_PUCK) app.onHost(MessengerHost(replyTo))
         Log.i(TAG, "${javaClass.simpleName}: attached role $role ${width}x$height on display ${display.displayId}")
     }
 
@@ -130,6 +187,7 @@ abstract class PuckPhoneAppService : Service() {
 
     private fun detach(role: Int) {
         shown.remove(role)?.host?.release()
+        if (role == P.ROLE_PUCK) app.onHost(null)
         if (role == P.ROLE_SPACE) app.onSpaceScreenGone()
     }
 

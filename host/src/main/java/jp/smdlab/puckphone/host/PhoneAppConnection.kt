@@ -30,6 +30,7 @@ class PhoneAppConnection(
     private val context: Context,
     private val log: (String) -> Unit,
     private val onSpaceScreen: (size: Pair<Int, Int>?) -> Unit = {},
+    private val onRequest: (HostRequest) -> Unit = {},
 ) {
     /** One of the app's screens and the SurfaceView it is drawn into. */
     private class Slot(val role: Int) {
@@ -158,7 +159,14 @@ class PhoneAppConnection(
 
     /** A reply channel for one attach request. */
     private fun repliesFor(slot: Slot, requested: Int) = Messenger(Handler(Looper.getMainLooper()) { msg ->
-        if (msg.what == P.MSG_SURFACE_PACKAGE) onSurfacePackage(slot, msg, requested)
+        when {
+            msg.what == P.MSG_SURFACE_PACKAGE -> onSurfacePackage(slot, msg, requested)
+            // Requests come over the puck screen's channel, only from the app shown now
+            slot.role == P.ROLE_PUCK && requested == slot.generation ->
+                runCatching { HostRequest.from(msg, log) }
+                    .onFailure { log("app: unreadable request ${msg.what}: $it") }
+                    .getOrNull()?.let(onRequest)
+        }
         true
     })
 
@@ -200,5 +208,39 @@ class PhoneAppConnection(
             log("app: send failed $e")
             false
         }
+    }
+}
+
+/** What the shown app asks of the host, beyond drawing its screens. */
+sealed interface HostRequest {
+    data object PopOut : HostRequest
+    class ShowModel(val key: String, val glb: ByteArray, val where: Int, val sizeM: Float) : HostRequest
+    data object HideModel : HostRequest
+
+    companion object {
+        /** Reads a request, or null (logged) when it is not one or is malformed. */
+        fun from(msg: Message, log: (String) -> Unit): HostRequest? = when (msg.what) {
+            P.MSG_POP_OUT -> PopOut
+            P.MSG_HIDE_MODEL -> HideModel
+            P.MSG_SHOW_MODEL -> showModel(msg.data, log)
+            else -> null.also { log("app: unknown message ${msg.what}") }
+        }
+
+        private fun showModel(data: Bundle, log: (String) -> Unit): ShowModel? {
+            val key = data.getString(P.KEY_MODEL_KEY)
+            val glb = data.getByteArray(P.KEY_MODEL_BYTES)
+            val where = data.getInt(P.KEY_MODEL_WHERE, -1)
+            val size = data.getFloat(P.KEY_MODEL_SIZE_M, 0f)
+            val isValid = key != null && glb != null && glb.size in 1..P.MAX_MODEL_BYTES &&
+                (where == P.WHERE_PUCK || where == P.WHERE_SPACE) && size in MIN_SIZE_M..MAX_SIZE_M
+            if (!isValid) {
+                log("app: bad model request (key=$key, ${glb?.size} bytes, where=$where, size=$size)")
+                return null
+            }
+            return ShowModel(checkNotNull(key), checkNotNull(glb), where, size)
+        }
+
+        private const val MIN_SIZE_M = 0.01f
+        private const val MAX_SIZE_M = 3f
     }
 }
