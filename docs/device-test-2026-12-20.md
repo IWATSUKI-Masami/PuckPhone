@@ -11,7 +11,8 @@
   - フィルム `docs/PuckPhone_Film_A4.pdf` を、エーワン 31023 に印刷する（レーザー）
     - 1ページ目は ArUco 21 mm。2ページ目は ArUco 15 mm
     - 3ページ目は星空柄。4ページ目はテラゾー柄
-- [ ] 巻尺（校正の確認で、ボードまでの距離を測る）
+  - 裏面フィルム（試作）`docs/PuckPhone_Film_Back_A4.pdf` も、エーワン 31023 に印刷する（ArUco 24 mm、ID 80〜87、外形 3 サイズ）
+- [ ] 巻尺（校正の確認で、ボードまでの距離を測る）と定規（パックの寸法を測る）
 - [ ] 3つの APK をビルドしておく
   - `PuckPhone`：`./gradlew.sh assembleDebug`（host と demoapp）
   - `AuraCalib`：`./gradlew.sh assembleDebug`
@@ -74,10 +75,19 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 | 2 | 同上 | ふつうに操作するように動かす。視野の端、遠く、親指で隠す、も入れる | 30 秒 |
 | 3 | 星空柄（3ページ目） | 静止 | 10 秒 |
 | 4 | 同上 | 動かす | 30 秒 |
-| 5 | テラゾー柄、ArUco 15 mm | 時間があれば同じように | |
+| 5 | 裏面フィルム（試作） | 裏面に当て、パックを**ゆっくり裏返す**（表 → 縁 → 裏 → 表）。裏のまま回して下や横からも見る | 30 秒 |
+| 6 | テラゾー柄、ArUco 15 mm | 時間があれば同じように | |
 
 - 撮ったら、合う外形サイズ（56×129 / 58×131 / 60×133 mm）を実物に当てて決め、本命を貼る
 - 光の反射が気になる角度があれば、メモする（フィルム表面のつや）
+- 裏面フィルム：合う外形サイズ（60×133 / 63×138 / 66×143 mm）を決めて裏に貼る。**TOP ^ は表のフィルムの TOP と同じ端**、
+  中央にまっすぐ、ケーブルの差し込み口はふさがない
+- 表と裏をつなぐための寸法を定規で測る（表と裏を 1 つの物体として追うのに使う）
+  - [ ] パックの外形：幅　　　mm × 高さ　　　mm × 厚み　　　mm、角の丸み　　　mm
+  - [ ] 裏面の平らな部分の寸法：　　　mm ×　　　mm
+  - [ ] 表のフィルムの縁から、パックの縁まで：上　　　左　　　mm ／ 裏のフィルム：上　　　左　　　mm
+  - [ ] ケーブルの差し込み口・ボタンの位置（どの面のどの端か）：
+  - [ ] 裏返す途中、表も裏も見えなくなる角度はあったか：
 
 ## 4. ★ PuckPhone の核心（host、30分）
 
@@ -111,13 +121,16 @@ PC で（家に帰ってから）：
 cd PuckPhone
 python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影1> aruco  ..\AuraCalib-device\lens.json
 python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影3> starry ..\AuraCalib-device\lens.json
+python tools/match_film.py frames ..\AuraCalib-device\captures\<撮影5> back   ..\AuraCalib-device\lens.json
 ```
 
 - 見つかった割合、再投影の誤差、静止のときの揺れ（mm と °）を、ArUco と星空柄で比べる
+- 裏面（撮影5）は、裏返す途中のどこで見失うかを見る（表は `aruco` で同じ録画を読むと、表から裏への引き継ぎが分かる）
 
 ## このテストのあとに決めること
 
 - フィルムの本命（ArUco 21 mm か 15 mm か、星空柄でいけるか）と外形サイズ
 - パックの画面をフィルムに重ねる追跡を、どの方式で作るか（TekkyuAR の ArucoBoxTracker を移すか、柄の照合か）
-- 目とカメラの位置合わせ（AuraCalib に足す）の要否
+- 目とカメラの位置合わせ（手順 2 の 7）の結果が使えるか
+- 裏面フィルム：裏返しても追えるか。両面の追跡（ケース）に進むか
 - 核心の項目に × があれば、企画書とデモの範囲をどう直すか
