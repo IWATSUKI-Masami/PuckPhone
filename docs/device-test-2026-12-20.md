@@ -7,11 +7,11 @@
 
 - [ ] AURA（グラスとパック）、USB ケーブル、PC（adb・Python・OpenCV が入ったもの）
 - [ ] 印刷物。すべて**実寸（100%）、ページに合わせない**。印刷したら 100 mm の目盛りを定規で確かめる
-- [ ] 巻尺（校正の確認で、ボードまでの距離を測る）
   - レンズ校正のボード `../AuraSandbox/Docs/TekkyuAR_LensBoard_7x5_33mm.pdf`（普通紙で可）。**平らな板（段ボールや下敷き）に貼る**
   - フィルム `docs/PuckPhone_Film_A4.pdf` を、エーワン 31023 に印刷する（レーザー）
     - 1ページ目は ArUco 21 mm。2ページ目は ArUco 15 mm
     - 3ページ目は星空柄。4ページ目はテラゾー柄
+- [ ] 巻尺（校正の確認で、ボードまでの距離を測る）
 - [ ] 3つの APK をビルドしておく
   - `PuckPhone`：`./gradlew.sh assembleDebug`（host と demoapp）
   - `AuraCalib`：`./gradlew.sh assembleDebug`
