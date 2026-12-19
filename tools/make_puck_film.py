@@ -1,6 +1,7 @@
 """Print patterns for the film on the puck's trackpad face (A-One 31023, laser), as an A4 PDF.
 
     python tools/make_puck_film.py docs/PuckPhone_Film_A4.pdf
+    python tools/make_puck_film.py back docs/PuckPhone_Film_Back_A4.pdf    # the back face (a trial)
 
 The face is tiled with ArUco markers, as large and as many as fit: a thumb on the trackpad hides
 only a few, the pose is solved from every corner in view (as a board), and the dark film makes the
@@ -12,6 +13,8 @@ TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Page 1 (main): 2 x 5 markers of 21 mm, ids 24..33, in three outline sizes (56x129, 58x131, 60x133).
   Page 2 (more, smaller): 3 x 7 markers of 15 mm, ids 50..70.
   Pages 3-4: original patterns (film_patterns.py), to try tracking the design itself, no ArUco.
+  Back (a separate sheet, a trial of tracking both faces): 2 x 4 markers of 24 mm, ids 80..87. No thumb
+  covers the back, so the markers are larger; the ids tell the faces apart.
 Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
 Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
 Everything is vector, so it prints sharp at 100 %.
@@ -147,12 +150,16 @@ class Tiling:
 MAIN = Tiling(columns=2, rows=5, size=21.0, first_id=24)
 MANY = Tiling(columns=3, rows=7, size=15.0, first_id=50)
 STRIP = Tiling(columns=2, rows=2, size=21.0, first_id=24)
+BACK = Tiling(columns=2, rows=4, size=24.0, first_id=80)
+BACK_STRIP = Tiling(columns=2, rows=2, size=24.0, first_id=80)
+BACK_SIZES = ((60, 133), (63, 138), (66, 143))
+BACK_CORNER_RADIUS_MM = 8.0
 
 
-def film(page: Page, x: float, y: float, w: float, h: float, tiling: Tiling) -> None:
+def film(page: Page, x: float, y: float, w: float, h: float, tiling: Tiling, radius: float = CORNER_RADIUS_MM) -> None:
     """A film outline tiled with markers, centred in it."""
     assert tiling.fits(w, h), f"{tiling.columns}x{tiling.rows} of {tiling.size} mm does not fit {w} x {h}"
-    page.rounded(x, y, w, h, CORNER_RADIUS_MM)
+    page.rounded(x, y, w, h, radius)
     left = x + (w - tiling.width) / 2
     top = y + (h - tiling.height) / 2
     for i, marker_id in enumerate(tiling.ids):
@@ -188,6 +195,25 @@ def page_many() -> Page:
     film(page, 77, 26, 56, 129, MANY)
     film(page, 140, 26, 60, 133, MANY)
     page.scale_bar(12, 180)
+    return page
+
+
+def page_back() -> Page:
+    page = Page()
+    page.text(12, 12, 11, "PuckPhone film - BACK (trial): 2 x 4 markers of 24 mm (ArUco 4x4_100, ids 80-87).")
+    page.text(12, 17, 8, "For the puck's back face, so it is tracked when turned over. Three sizes: measure the back and cut the one that fits.")
+    # The three sizes take nearly the page's width: 7 mm in from the left, 4 mm apart, 6 mm to the right edge
+    x = 7.0
+    for w, h in BACK_SIZES:
+        film(page, x, 26, w, h, BACK, BACK_CORNER_RADIUS_MM)
+        x += w + 4
+    assert x - 4 <= A4[0] - 6, "the back films do not fit across the page"
+    page.scale_bar(12, 186)
+    page.text(12, 199, 9, "Stick it with TOP toward the same end of the puck as the front film's TOP (keep the cable port clear).")
+    page.text(12, 205, 9, "Centre it on the back, square to the sides: the two faces' films are then placed as the app assumes.")
+    page.text(12, 211, 9, "Note the puck's thickness and how far each film sits from the edges: they place the faces against each other.")
+    page.text(12, 223, 9, "Short strip, to try before cutting a full film (hold it on the back):")
+    film(page, 12, 230, 63, 60, BACK_STRIP, BACK_CORNER_RADIUS_MM)
     return page
 
 
@@ -245,5 +271,9 @@ if __name__ == "__main__":
     # 4x4_100 must extend 4x4_50, so TekkyuAR's detector and ids stay valid
     small = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     assert (DICTIONARY.bytesList[:50] == small.bytesList).all()
-    write_pdf(sys.argv[1], [page_main(), page_many(), *map(page_pattern, PATTERNS)])
-    print(sys.argv[1])
+    if sys.argv[1] == "back":
+        write_pdf(sys.argv[2], [page_back()])
+        print(sys.argv[2])
+    else:
+        write_pdf(sys.argv[1], [page_main(), page_many(), *map(page_pattern, PATTERNS)])
+        print(sys.argv[1])
