@@ -2,24 +2,27 @@
 
     python tools/make_puck_film.py docs/PuckPhone_Film_A4.pdf
 
-ArUco 4x4_50 like TekkyuAR, ids 30..33 so a TekkyuAR box (ids 0..23) is never taken for the puck:
-30 top-left, 31 top-right, 32 bottom-left, 33 bottom-right, seen from the front with "TOP" up.
-Only the trackpad size (about 58 x 131 mm) is known, so the sheet has a few sizes to choose from
-on the device. Everything is vector, so it prints sharp at 100 %.
+The face is tiled with ArUco markers, as large and as many as fit: a thumb on the trackpad hides
+only a few, the pose is solved from every corner in view (as a board), and the dark film makes the
+screen drawn over it easier to see on see-through glasses. Markers are one module apart (the white
+the detector needs between them) and one module in from the film's edge (the puck's rim is dark).
 
-Page 1: film outlines in three sizes (56x129, 58x131, 60x133 mm), 15 mm markers in the corners.
-Page 2: 58x131 with 12 mm markers (two copies), and loose markers (12, 15, 20 mm) to place by hand.
+Dictionary ArUco 4x4_100. Its first 50 codes are 4x4_50's, so one detector reads these and
+TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
+  Page 1 (main): 2 x 5 markers of 21 mm, ids 24..33, in three outline sizes (56x129, 58x131, 60x133).
+  Page 2 (more, smaller): 3 x 7 markers of 15 mm, ids 50..70; and a short strip to test tracking.
+Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
+Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
+Everything is vector, so it prints sharp at 100 %.
 """
 import sys
 
 import cv2
 
-DICTIONARY = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-IDS = (30, 31, 32, 33)  # top-left, top-right, bottom-left, bottom-right
+DICTIONARY = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100)
 MODULES = 6  # 4x4 bits and a one-module black border
 A4 = (210.0, 297.0)
 CORNER_RADIUS_MM = 6.0
-EDGE_INSET_MM = 4.0  # from the film's edge to the black square: white quiet zone on the film side
 
 
 def pt(mm: float) -> str:
@@ -86,54 +89,74 @@ class Page:
         self.text(x + 103, y + 1.2, 8, "100 mm: check it with a ruler. Print at 100% (actual size, no fit to page).")
 
 
-def film(page: Page, x: float, y: float, w: float, h: float, marker_mm: float) -> None:
-    """A film outline with a marker in each corner, ids as in IDS."""
+class Tiling:
+    """Markers in a grid: columns x rows of size mm, from first_id."""
+
+    def __init__(self, columns: int, rows: int, size: float, first_id: int) -> None:
+        self.columns, self.rows, self.size, self.first_id = columns, rows, size, first_id
+        self.gap = size / MODULES  # one module of white between markers
+
+    @property
+    def width(self) -> float:
+        return self.columns * self.size + (self.columns - 1) * self.gap
+
+    @property
+    def height(self) -> float:
+        return self.rows * self.size + (self.rows - 1) * self.gap
+
+    def fits(self, w: float, h: float) -> bool:
+        """Leaves at least one module of white to the film's edge."""
+        return self.width + 2 * self.gap <= w and self.height + 2 * self.gap <= h
+
+    @property
+    def ids(self) -> range:
+        return range(self.first_id, self.first_id + self.columns * self.rows)
+
+
+MAIN = Tiling(columns=2, rows=5, size=21.0, first_id=24)
+MANY = Tiling(columns=3, rows=7, size=15.0, first_id=50)
+STRIP = Tiling(columns=2, rows=2, size=21.0, first_id=24)
+
+
+def film(page: Page, x: float, y: float, w: float, h: float, tiling: Tiling) -> None:
+    """A film outline tiled with markers, centred in it."""
+    assert tiling.fits(w, h), f"{tiling.columns}x{tiling.rows} of {tiling.size} mm does not fit {w} x {h}"
     page.rounded(x, y, w, h, CORNER_RADIUS_MM)
-    left, right = x + EDGE_INSET_MM, x + w - EDGE_INSET_MM - marker_mm
-    top, bottom = y + EDGE_INSET_MM, y + h - EDGE_INSET_MM - marker_mm
-    for (mx, my), marker_id in zip(((left, top), (right, top), (left, bottom), (right, bottom)), IDS):
-        page.marker(mx, my, marker_mm, marker_id)
-    page.text(x + w / 2 - 3.2, y + EDGE_INSET_MM + 3, 7, "TOP", grey=0.6)
-    page.text(x + w / 2 - 9, y + h / 2, 6, f"{w:g} x {h:g} mm", grey=0.75)
-    page.text(x + w / 2 - 9, y + h / 2 + 3, 6, f"markers {marker_mm:g} mm", grey=0.75)
+    left = x + (w - tiling.width) / 2
+    top = y + (h - tiling.height) / 2
+    for i, marker_id in enumerate(tiling.ids):
+        row, col = divmod(i, tiling.columns)
+        page.marker(left + col * (tiling.size + tiling.gap), top + row * (tiling.size + tiling.gap), tiling.size, marker_id)
+    page.text(x + w / 2 - 4, y - 1.5, 6.5, "TOP ^", grey=0.45)
+    page.text(x, y + h + 4, 6.5, f"{w:g} x {h:g} mm", grey=0.45)
+    first, last = tiling.ids[0], tiling.ids[-1]
+    page.text(x, y + h + 7.5, 6.5, f"{tiling.size:g} mm, ids {first}-{last}", grey=0.45)
 
 
-def page_sizes() -> Page:
+def page_main() -> Page:
     page = Page()
-    page.text(12, 12, 11, "PuckPhone film - ArUco 4x4_50, ids 30-33. Cut on the dashed line; stick on the trackpad face.")
-    page.text(12, 17, 8, "Three sizes: try which fits the trackpad. 15 mm markers. 30 top-left, 31 top-right, 32 bottom-left, 33 bottom-right.")
+    page.text(12, 12, 11, "PuckPhone film - main: 2 x 5 markers of 21 mm (ArUco 4x4_100, ids 24-33).")
+    page.text(12, 17, 8, "Three sizes: try which fits the trackpad face. Cut on the dashed line; stick it with TOP toward the end you choose.")
     x = 12.0
     for w, h in ((56, 129), (58, 131), (60, 133)):
-        film(page, x, 26, w, h, 15)
+        film(page, x, 26, w, h, MAIN)
         x += w + 7
-    page.scale_bar(12, 172)
-    page.text(12, 185, 9, "Fit check: the film should cover the trackpad with about 1 mm to spare on each side.")
-    page.text(12, 191, 9, "If none fits, measure the trackpad face (width x height, corner radius) and remake the sheet.")
-    page.text(12, 203, 9, "Short test strip, to try the tracking before cutting a full film:")
-    film(page, 12, 208, 58, 131 - 50, 15)  # the short one: for a quick tracking test before cutting a full film
-    page.text(75, 215, 8, "58 x 81 mm: only to test the tracking (hold it on the puck),", grey=0.3)
-    page.text(75, 220, 8, "not to keep on it.", grey=0.3)
+    page.scale_bar(12, 180)
+    page.text(12, 193, 9, "Fit check: the film should cover the trackpad face with about 1 mm to spare on each side.")
+    page.text(12, 199, 9, "If none fits, measure the face (width x height, corner radius) and remake the sheet.")
+    page.text(12, 211, 9, "Short strip, to try the tracking before cutting a full film (hold it on the puck):")
+    film(page, 12, 218, 58, 54, STRIP)
     return page
 
 
-def page_small() -> Page:
+def page_many() -> Page:
     page = Page()
-    page.text(12, 12, 11, "PuckPhone film - 12 mm markers, and loose markers to place by hand (ArUco 4x4_50).")
-    page.text(12, 17, 8, "Smaller markers leave more of the trackpad clear, but need the puck closer to the glasses.")
-    film(page, 12, 24, 58, 131, 12)
-    film(page, 77, 24, 58, 131, 12)
-    page.scale_bar(12, 166)
-    page.text(12, 182, 9, "Loose markers: cut on the dashed squares (ids 30 top-left, 31 top-right, 32 bottom-left, 33 bottom-right).")
-    x = 12.0
-    for size in (20, 15, 12):
-        page.text(x, 191, 8, f"{size} mm")
-        cell = size + 8  # 4 mm of white around the black square
-        for i, marker_id in enumerate(IDS):
-            cx, cy = x + 4 + (i % 2) * (cell + 3), 198 + (i // 2) * (cell + 7)
-            page.rounded(cx - 4, cy - 4, cell, cell, 1.5, grey=0.75)
-            page.marker(cx, cy, size, marker_id)
-            page.text(cx - 3, cy + size + 6.5, 6, f"id {marker_id}", grey=0.5)
-        x += 2 * (cell + 3) + 8
+    page.text(12, 12, 11, "PuckPhone film - more, smaller: 3 x 7 markers of 15 mm (ArUco 4x4_100, ids 50-70).")
+    page.text(12, 17, 8, "More markers stay in view under a thumb; smaller ones need the puck a little closer to the glasses.")
+    film(page, 12, 26, 58, 131, MANY)
+    film(page, 77, 26, 56, 129, MANY)
+    film(page, 140, 26, 60, 133, MANY)
+    page.scale_bar(12, 180)
     return page
 
 
@@ -171,5 +194,8 @@ def write_pdf(path: str, pages: list[Page]) -> None:
 
 
 if __name__ == "__main__":
-    write_pdf(sys.argv[1], [page_sizes(), page_small()])
+    # 4x4_100 must extend 4x4_50, so TekkyuAR's detector and ids stay valid
+    small = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    assert (DICTIONARY.bytesList[:50] == small.bytesList).all()
+    write_pdf(sys.argv[1], [page_main(), page_many()])
     print(sys.argv[1])
