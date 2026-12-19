@@ -47,15 +47,23 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 4. **`ActivityPanelEntity`**：「Embed clock」で、時計アプリを自分の Full Space のパネル内に開けるか。
    開ければ、上の制約を回避できる可能性がある（比較用に「Launch clock」はふつうの起動）
 
+## デモアプリの中身（実機なしで単体テスト済み）
+
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、48 件）。
+
+| パッケージ | 中身 |
+|---|---|
+| `demo.maze` | D「パック迷路」。完全迷路の生成（TekkyuAR の深さ優先探索を 2D に移植）、鉄球の 2D 物理（転がり抵抗・静止・跳ね返り・すり抜け防止）、パックの傾き（パック座標の重力）から盤面の加速度への変換、指で引く一時的な壁、ゴールとタイム |
+| `demo.keyboard` | A「親指キーボード」。スマホと同じ QWERTY 配置、指を離した位置でキーを確定（2本の親指を別々に追う）、ローマ字→ひらがな変換、メモの文字の編集 |
+
 ## ビルド
 
 Android Studio は不要。Unity 6000.6.11f1 に同梱の JDK 17・Android SDK（platform 36）・Gradle 9.3.1 を使う
 （そのため Android Gradle Plugin は Unity と同じ 9.1.1）。`local.properties` の `sdk.dir` に Unity の SDK を書く（Git 管理外）。
 
 ```bash
-U="/c/Program Files/Unity/Hub/Editor/6000.6.11f1/Editor/Data/PlaybackEngines/AndroidPlayer"
-export JAVA_HOME="$U/OpenJDK"
-"$JAVA_HOME/bin/java" -cp "$U/Tools/gradle/lib/gradle-launcher-9.3.1.jar" org.gradle.launcher.GradleMain assembleDebug
+./gradlew.sh assembleDebug                      # Unity 同梱の JDK と Gradle で実行する（gradlew.sh の中身を参照）
+./gradlew.sh :demoapp:testDebugUnitTest         # 単体テスト
 ```
 
 ```powershell
