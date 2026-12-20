@@ -18,8 +18,12 @@ import androidx.xr.runtime.math.FloatSize2d
 import androidx.xr.runtime.math.IntSize2d
 import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Quaternion
+import androidx.xr.runtime.math.Ray
 import androidx.xr.runtime.math.Vector3
 import androidx.xr.scenecore.ActivityPanelEntity
+import androidx.xr.scenecore.Entity
+import androidx.xr.scenecore.EntityMoveListener
+import androidx.xr.scenecore.MovableComponent
 import androidx.xr.scenecore.PanelEntity
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
@@ -52,6 +56,9 @@ class MainActivity : ComponentActivity() {
     private var sentOpeningDeg = Float.NaN
     private var embeddedPanel: ActivityPanelEntity? = null
     private var swaying = true
+    /** Where the puck screen and the space screen stand; the user can move both by grabbing them. */
+    private var phoneHome = PHONE_HOME
+    private var spaceHome = SPACE_HOME
     private val startNanos = System.nanoTime()
     private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen) }
     private var stage: ModelStage? = null
@@ -110,7 +117,7 @@ class MainActivity : ComponentActivity() {
             view = phone,
             dimensions = FloatSize2d(PHONE_WIDTH_M, PHONE_HEIGHT_M),
             name = "phone",
-            pose = Pose(PHONE_HOME),
+            pose = Pose(phoneHome),
             parent = s.scene.activitySpace,
         )
         log("phone panel created")
@@ -119,7 +126,7 @@ class MainActivity : ComponentActivity() {
             view = spaceScreen,
             pixelDimensions = IntSize2d(SPACE_DEFAULT_PX.first, SPACE_DEFAULT_PX.second),
             name = "space",
-            pose = Pose(SPACE_HOME),
+            pose = Pose(spaceHome),
             parent = s.scene.activitySpace,
         ).also { it.setEnabled(false) }
         // The folio cover hangs from the puck screen, so it follows it
@@ -131,6 +138,7 @@ class MainActivity : ComponentActivity() {
             pose = Pose(),
             parent = checkNotNull(phonePanel),
         ).also { it.setEnabled(false) }
+        makeMovable(s)
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
         appLink.connect()
     }
@@ -141,7 +149,7 @@ class MainActivity : ComponentActivity() {
         stage?.forget()
         popOutStartNanos = null
         val panel = spacePanel ?: return log("space: no panel yet")
-        panel.setPose(Pose(SPACE_HOME))
+        panel.setPose(Pose(spaceHome))
         panel.setScale(1f)
         if (size == null) {
             panel.setEnabled(false)
@@ -214,10 +222,10 @@ class MainActivity : ComponentActivity() {
     private fun flySpacePanel(frameTimeNanos: Long) {
         val start = popOutStartNanos ?: return
         val panel = spacePanel ?: return
-        val from = phonePanel?.getPose()?.translation ?: SPACE_HOME
+        val from = phonePanel?.getPose()?.translation ?: spaceHome
         val t = ((frameTimeNanos - start) / 1e9f / POP_OUT_SECONDS).coerceIn(0f, 1f)
         val eased = 1f - (1f - t) * (1f - t) * (1f - t) // fast out of the puck, settling into place
-        panel.setPose(Pose(from + (SPACE_HOME - from) * eased))
+        panel.setPose(Pose(from + (spaceHome - from) * eased))
         panel.setScale(POP_OUT_START_SCALE + (1f - POP_OUT_START_SCALE) * eased)
         if (t >= 1f) popOutStartNanos = null
     }
@@ -229,7 +237,32 @@ class MainActivity : ComponentActivity() {
         val dx = if (swaying) SWAY_M * sin(t) else 0f
         // With a folio cover, held turned so the eyes look into the open book
         val turn = if (coverSize != null) Folio.turnAboutY(Folio.holdTurnDeg(fold.openingDeg)) else floatArrayOf(0f, 0f, 0f, 1f)
-        panel.setPose(Pose(Vector3(PHONE_HOME.x + dx, PHONE_HOME.y, PHONE_HOME.z), Quaternion(turn[0], turn[1], turn[2], turn[3])))
+        panel.setPose(Pose(Vector3(phoneHome.x + dx, phoneHome.y, phoneHome.z), Quaternion(turn[0], turn[1], turn[2], turn[3])))
+    }
+
+    /**
+     * Lets the user grab the panels and move them. The main window moves as the system moves it; the puck screen and
+     * the space screen are placed by this activity every frame, so their moves only change where they stand.
+     */
+    private fun makeMovable(s: Session) {
+        val main = s.scene.mainPanelEntity
+        log("main window movable: ${main.addComponent(MovableComponent.createSystemMovable(s))}")
+        phonePanel?.let { panel ->
+            panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { phoneHome = it; swaying = false }))
+        }
+        spacePanel?.let { panel ->
+            panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { spaceHome = it; panel.setPose(Pose(it)) }))
+        }
+    }
+
+    private fun homeMover(moveTo: (Vector3) -> Unit) = object : EntityMoveListener {
+        override fun onMoveUpdate(entity: Entity, currentInputRay: Ray, currentPose: Pose, currentScale: Float) =
+            moveTo(currentPose.translation)
+
+        override fun onMoveEnd(entity: Entity, finalInputRay: Ray, finalPose: Pose, finalScale: Float, updatedParent: Entity?) {
+            moveTo(finalPose.translation)
+            log("moved ${entity.javaClass.simpleName} to %.2f %.2f %.2f".format(finalPose.translation.x, finalPose.translation.y, finalPose.translation.z))
+        }
     }
 
     /** Test 4: another app's activity in a panel of our own full space. */
