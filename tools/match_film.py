@@ -47,6 +47,7 @@ class ArucoLayout:
 
 ARUCO_LAYOUTS = {
     "aruco": ArucoLayout(FILM_W, FILM_H, 2, 5, 21.0, 24),
+    "aruco15": ArucoLayout(FILM_W, FILM_H, 3, 7, 15.0, 50),
     "back": ArucoLayout(63.0, 138.0, 2, 4, 24.0, 80),
     "flap": ArucoLayout(63.0, 138.0, 2, 4, 24.0, 88),
 }

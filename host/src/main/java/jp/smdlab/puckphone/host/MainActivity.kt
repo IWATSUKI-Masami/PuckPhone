@@ -25,6 +25,7 @@ import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.EntityMoveListener
 import androidx.xr.scenecore.MovableComponent
 import androidx.xr.scenecore.PanelEntity
+import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
 import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
@@ -115,7 +116,8 @@ class MainActivity : ComponentActivity() {
         phonePanel = PanelEntity.create(
             session = s,
             view = phone,
-            dimensions = FloatSize2d(PHONE_WIDTH_M, PHONE_HEIGHT_M),
+            // In pixels, as its view is laid out: a size in metres let the system choose fewer pixels and crop it
+            pixelDimensions = IntSize2d(PHONE_WIDTH_PX, PHONE_HEIGHT_PX),
             name = "phone",
             pose = Pose(phoneHome),
             parent = s.scene.activitySpace,
@@ -139,6 +141,10 @@ class MainActivity : ComponentActivity() {
             parent = checkNotNull(phonePanel),
         ).also { it.setEnabled(false) }
         makeMovable(s)
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(POSE_LOG_DELAY_MS)
+            logPoses(s)
+        }
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
         appLink.connect()
     }
@@ -255,6 +261,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Where each panel is, in the activity space and in the real world, to find panels that are out of sight. */
+    private fun logPoses(s: Session) {
+        fun Entity.where(name: String) {
+            val a = getPose(Space.ACTIVITY).translation
+            val w = getPose(Space.REAL_WORLD).translation
+            log("pose $name: activity %.2f %.2f %.2f / world %.2f %.2f %.2f / scale %.2f enabled=${isEnabled()}"
+                .format(a.x, a.y, a.z, w.x, w.y, w.z, getScale(Space.ACTIVITY)))
+        }
+        runCatching {
+            s.scene.mainPanelEntity.where("main")
+            phonePanel?.where("phone")
+            spacePanel?.where("space")
+            coverPanel?.where("cover")
+            s.scene.activitySpace.where("activitySpace")
+        }.onFailure { log("pose: ${it.message}") }
+    }
+
     private fun homeMover(moveTo: (Vector3) -> Unit) = object : EntityMoveListener {
         override fun onMoveUpdate(entity: Entity, currentInputRay: Ray, currentPose: Pose, currentScale: Float) =
             moveTo(currentPose.translation)
@@ -351,6 +374,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val TAG = "PuckPhone"
         private const val MAX_LOG_LINES = 30
+        private const val POSE_LOG_DELAY_MS = 3000L
 
         // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
         const val PHONE_WIDTH_PX = 540
@@ -358,7 +382,9 @@ class MainActivity : ComponentActivity() {
         private const val PHONE_WIDTH_M = 0.116f
         private const val PHONE_HEIGHT_M = 0.262f
         private const val PHONE_PX_PER_M = PHONE_WIDTH_PX / PHONE_WIDTH_M
-        private val PHONE_HOME = Vector3(-0.25f, -0.05f, -0.7f)
+        // The main window stands at the activity space's origin, so the panels stand around it, not behind it:
+        // the puck screen to its lower left and nearer the eyes, the space screen above it.
+        private val PHONE_HOME = Vector3(-0.45f, -0.12f, 0.25f)
 
         // The folio cover: as large as the puck's back (about 63 x 138 mm), shown at the puck screen's scale
         private val COVER_DEFAULT_PX = 600 to 1300
@@ -368,8 +394,8 @@ class MainActivity : ComponentActivity() {
         private const val FOLD_SEND_STEP_DEG = 10f
         private const val SWAY_M = 0.08f
 
-        // The space screen: ahead, a little to the right of the puck screen and slightly below the eyes
-        private val SPACE_HOME = Vector3(0.12f, 0.0f, -1.1f)
+        // The space screen: above the main window, a little to the right of the puck screen
+        private val SPACE_HOME = Vector3(0.1f, 0.5f, -0.1f)
         private val SPACE_DEFAULT_PX = 1280 to 720
         /** 1280 px wide is 0.8 m, about 40° at 1.1 m: inside AURA's field of view. */
         private const val SPACE_PX_PER_M = 1600f
