@@ -162,8 +162,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         val (w, h) = size
-        panel.sizeInPixels = IntSize2d(w, h)
+        // Metres first, then pixels: setting the size may choose the pixels again, and too few crop the app's screen
         panel.size = FloatSize2d(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M)
+        panel.sizeInPixels = IntSize2d(w, h)
         panel.setEnabled(true)
         log("space: ${w}x$h px, %.2f x %.2f m".format(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M))
         spaceScreen.attachIfReady()
@@ -178,8 +179,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val (w, h) = size
-        panel.sizeInPixels = IntSize2d(w, h)
         panel.size = FloatSize2d(w / PHONE_PX_PER_M, h / PHONE_PX_PER_M)
+        panel.sizeInPixels = IntSize2d(w, h)
         sentOpeningDeg = Float.NaN // tell the new app
         placeCover()
         coverScreen.attachIfReady()
