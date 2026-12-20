@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
     private var lastFoldNanos = 0L
     private var sentOpeningDeg = Float.NaN
     private var embeddedPanel: ActivityPanelEntity? = null
-    private var swaying = true
+    /** Test 2 of the device test (the panel moved every frame); off, as the pointer now presses on the puck screen. */
+    private var swaying = false
     /** Where the puck screen and the space screen stand; the user can move both by grabbing them. */
     private var phoneHome = PHONE_HOME
     private var spaceHome = SPACE_HOME
@@ -141,8 +142,10 @@ class MainActivity : ComponentActivity() {
             parent = checkNotNull(phonePanel),
         ).also { it.setEnabled(false) }
         makeMovable(s)
+        placeBesideMainWindow(s)
         lifecycleScope.launch {
             kotlinx.coroutines.delay(POSE_LOG_DELAY_MS)
+            placeBesideMainWindow(s) // again: the system scales the main window up only after it is shown
             logPoses(s)
         }
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
@@ -254,12 +257,23 @@ class MainActivity : ComponentActivity() {
     private fun makeMovable(s: Session) {
         val main = s.scene.mainPanelEntity
         log("main window movable: ${main.addComponent(MovableComponent.createSystemMovable(s))}")
-        phonePanel?.let { panel ->
-            panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { phoneHome = it; swaying = false }))
-        }
+        // Not the puck screen: a press on it is a touch for the app, and it will follow the tracked puck
         spacePanel?.let { panel ->
             panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { spaceHome = it; panel.setPose(Pose(it)) }))
         }
+    }
+
+    /**
+     * Puts the puck screen left of the main window, clear of it: the main window is shown larger in a managed full
+     * space, and a puck screen in front of it hid its buttons.
+     */
+    private fun placeBesideMainWindow(s: Session) {
+        val main = s.scene.mainPanelEntity
+        val phone = phonePanel ?: return
+        val mainWidth = main.size.width * main.getScale(Space.ACTIVITY)
+        val phoneSize = phone.size
+        phoneHome = Vector3(-(mainWidth + phoneSize.width) / 2f - BESIDE_GAP_M, PHONE_HOME.y, PHONE_HOME.z)
+        log("main window %.2f m wide; puck screen %.2f x %.2f m at x %.2f".format(mainWidth, phoneSize.width, phoneSize.height, phoneHome.x))
     }
 
     /** Where each panel is, in the activity space and in the real world, to find panels that are out of sight. */
@@ -376,6 +390,8 @@ class MainActivity : ComponentActivity() {
         const val TAG = "PuckPhone"
         private const val MAX_LOG_LINES = 30
         private const val POSE_LOG_DELAY_MS = 3000L
+        /** Between the main window and the puck screen beside it. */
+        private const val BESIDE_GAP_M = 0.05f
 
         // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
         const val PHONE_WIDTH_PX = 540
