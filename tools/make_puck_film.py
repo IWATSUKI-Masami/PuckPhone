@@ -13,7 +13,12 @@ Dictionary ArUco 4x4_100. Its first 50 codes are 4x4_50's, so one detector reads
 TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Page 1 (main): 2 x 5 markers of 21 mm, ids 24..33, in three outline sizes (56x129, 58x131, 60x133).
   Page 2 (more, smaller): 3 x 7 markers of 15 mm, ids 50..70.
-  Pages 3-4: original patterns (film_patterns.py), to try tracking the design itself, no ArUco.
+  Page 3 (touch points): page 2's film with five markers (50, 52, 60, 68, 70) replaced by numbered
+  targets, for measuring the tracking against the glasses' hand tracking: touch each target with the
+  index fingertip. Each target's cross is at its marker's centre, so the face coordinates are known:
+  (-17.5, -52.5), (17.5, -52.5), (0, 0), (-17.5, 52.5), (17.5, 52.5) mm (x right, y down, TOP up).
+  The other 16 markers track the face; the finger rests where there is no marker to hide.
+  Pages 4-5: original patterns (film_patterns.py), to try tracking the design itself, no ArUco.
   Back (a separate sheet, a trial of tracking both faces): 2 x 4 markers of 24 mm, ids 80..87. No thumb
   covers the back, so the markers are larger; the ids tell the faces apart.
   Folio (a separate sheet, a trial of a book-style case): the cover's inside, 2 x 4 markers of 24 mm,
@@ -33,6 +38,7 @@ DICTIONARY = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100)
 MODULES = 6  # 4x4 bits and a one-module black border
 A4 = (210.0, 297.0)
 CORNER_RADIUS_MM = 6.0
+TARGET_RADIUS_MM = 5.0  # about a fingertip
 
 
 def pt(mm: float) -> str:
@@ -100,6 +106,28 @@ class Page:
             f"{p(X + k, Y - r)} {p(X + r, Y - k)} {p(X + r, Y)} c f"
         )
 
+    def ring(self, cx: float, cy: float, r: float, grey: float = 0.0, width_mm: float = 0.3) -> None:
+        """A circle's outline."""
+        k = 0.5523 * r
+        X, Y = cx, self.y(cy)
+        p = lambda a, b: f"{pt(a)} {pt(b)}"  # noqa: E731
+        self.ops.append(
+            f"{grey:.2f} G {pt(width_mm)} w {p(X + r, Y)} m "
+            f"{p(X + r, Y + k)} {p(X + k, Y + r)} {p(X, Y + r)} c "
+            f"{p(X - k, Y + r)} {p(X - r, Y + k)} {p(X - r, Y)} c "
+            f"{p(X - r, Y - k)} {p(X - k, Y - r)} {p(X, Y - r)} c "
+            f"{p(X + k, Y - r)} {p(X + r, Y - k)} {p(X + r, Y)} c S"
+        )
+
+    def target(self, x: float, y: float, size: float, number: int) -> None:
+        """A touch point in a marker's place (top left at x, y): a ring, a cross at the centre, its number."""
+        cx, cy = x + size / 2, y + size / 2
+        self.ring(cx, cy, TARGET_RADIUS_MM)
+        arm = size / 2 - 0.5
+        self.line(cx - arm, cy, cx + arm, cy, width_mm=0.25)
+        self.line(cx, cy - arm, cx, cy + arm, width_mm=0.25)
+        self.text(x + 0.6, y + 3.2, 7, str(number))
+
     def text(self, x: float, y: float, size_pt: float, s: str, grey: float = 0.0) -> None:
         s = s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
         self.ops.append(f"BT {grey:.2f} g /F1 {size_pt} Tf {pt(x)} {pt(self.y(y))} Td ({s}) Tj ET")
@@ -159,21 +187,33 @@ BACK_STRIP = Tiling(columns=2, rows=2, size=24.0, first_id=80)
 BACK_SIZES = ((60, 133), (63, 138), (66, 143))
 BACK_CORNER_RADIUS_MM = 8.0
 FLAP = Tiling(columns=2, rows=4, size=24.0, first_id=88)
+# MANY's corners and centre, numbered in the order to touch them
+TOUCH_POINTS = {50: 1, 52: 2, 60: 3, 68: 4, 70: 5}
 
 
-def film(page: Page, x: float, y: float, w: float, h: float, tiling: Tiling, radius: float = CORNER_RADIUS_MM) -> None:
-    """A film outline tiled with markers, centred in it."""
+def film(
+    page: Page, x: float, y: float, w: float, h: float, tiling: Tiling,
+    radius: float = CORNER_RADIUS_MM, touch: dict[int, int] | None = None,
+) -> None:
+    """A film outline tiled with markers, centred in it; the ids in touch become numbered targets."""
+    touch = touch or {}
+    assert set(touch) <= set(tiling.ids), "touch points must replace markers of this tiling"
     assert tiling.fits(w, h), f"{tiling.columns}x{tiling.rows} of {tiling.size} mm does not fit {w} x {h}"
     page.rounded(x, y, w, h, radius)
     left = x + (w - tiling.width) / 2
     top = y + (h - tiling.height) / 2
     for i, marker_id in enumerate(tiling.ids):
         row, col = divmod(i, tiling.columns)
-        page.marker(left + col * (tiling.size + tiling.gap), top + row * (tiling.size + tiling.gap), tiling.size, marker_id)
+        mx, my = left + col * (tiling.size + tiling.gap), top + row * (tiling.size + tiling.gap)
+        if marker_id in touch:
+            page.target(mx, my, tiling.size, touch[marker_id])
+        else:
+            page.marker(mx, my, tiling.size, marker_id)
     page.text(x + w / 2 - 4, y - 1.5, 6.5, "TOP ^", grey=0.45)
     page.text(x, y + h + 4, 6.5, f"{w:g} x {h:g} mm", grey=0.45)
     first, last = tiling.ids[0], tiling.ids[-1]
-    page.text(x, y + h + 7.5, 6.5, f"{tiling.size:g} mm, ids {first}-{last}", grey=0.45)
+    without = f" without {', '.join(map(str, touch))}" if touch else ""
+    page.text(x, y + h + 7.5, 6.5, f"{tiling.size:g} mm, ids {first}-{last}{without}", grey=0.45)
 
 
 def page_main() -> Page:
@@ -200,6 +240,27 @@ def page_many() -> Page:
     film(page, 77, 26, 56, 129, MANY)
     film(page, 140, 26, 60, 133, MANY)
     page.scale_bar(12, 180)
+    return page
+
+
+def page_touch() -> Page:
+    page = Page()
+    page.text(12, 12, 11, "PuckPhone film - touch points: page 2's 15 mm film with five numbered targets.")
+    page.text(12, 17, 8, "Markers 50, 52, 60, 68 and 70 are targets here. The other 16 track the puck while a finger rests on a target.")
+    film(page, 12, 26, 58, 131, MANY, touch=TOUCH_POINTS)
+    film(page, 77, 26, 56, 129, MANY, touch=TOUCH_POINTS)
+    film(page, 140, 26, 60, 133, MANY, touch=TOUCH_POINTS)
+    page.scale_bar(12, 180)
+    lines = [
+        "To touch: hold the puck still about 40 cm away, TOP up, and keep your head still.",
+        "Touch the targets in order, 1 to 5, with the index fingertip of the other hand: the tip of the nail",
+        "on the cross, the finger pointing toward TOP, laid at the same angle each time. Touch lightly:",
+        "the trackpad is under the film, so a press is a click.",
+        "Each cross is at its marker's centre: (-17.5, -52.5), (17.5, -52.5), (0, 0), (-17.5, 52.5), (17.5, 52.5) mm",
+        "from the face's centre (x right, y down), on all three sizes.",
+    ]
+    for i, s in enumerate(lines):
+        page.text(12, 193 + 6 * i, 9, s)
     return page
 
 
@@ -303,5 +364,5 @@ if __name__ == "__main__":
         write_pdf(sys.argv[2], [page_back() if sys.argv[1] == "back" else page_folio()])
         print(sys.argv[2])
     else:
-        write_pdf(sys.argv[1], [page_main(), page_many(), *map(page_pattern, PATTERNS)])
+        write_pdf(sys.argv[1], [page_main(), page_many(), page_touch(), *map(page_pattern, PATTERNS)])
         print(sys.argv[1])
