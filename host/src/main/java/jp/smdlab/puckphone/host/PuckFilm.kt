@@ -46,6 +46,15 @@ object PuckFilm {
         return listOf(left to top, left + s to top, left + s to top + s, left to top + s)
     }
 
+    /**
+     * The touch points of the film's page 3 (the 15 mm film with five markers replaced by numbered targets),
+     * in the order to touch them: each target's cross is at its marker's centre.
+     */
+    val TOUCH_POINT_IDS = listOf(50, 52, 60, 68, 70)
+
+    /** A marker's centre in mm from the face's centre (x right, y down); null if it is on no film. */
+    fun centre(id: Int): Pair<Double, Double>? = corners(id)?.let { c -> c.sumOf { it.first } / c.size to c.sumOf { it.second } / c.size }
+
     /** The film the marker [id] is on, or null. */
     fun tilingOf(id: Int): Tiling? = TILINGS.firstOrNull { id in it.ids }
 

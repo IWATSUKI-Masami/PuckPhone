@@ -31,6 +31,9 @@ class PhoneScreenView(
 
     private val surface = SurfaceView(context)
     private val fingers = FingerOverlay(context)
+    private val guide = TouchGuideView(context, detailed = false)
+    /** While aligning by finger: the guide covers the screen and the trackpad goes nowhere (a touch on the film is not a tap). */
+    private var guiding = false
     private var loggedEvents = 0
     private var loggedPointer = 0
     private var pressing = false
@@ -47,6 +50,7 @@ class PhoneScreenView(
         setBackgroundColor(Color.argb(255, 40, 40, 48))
         addView(surface, LayoutParams(widthPx, heightPx))
         addView(fingers, LayoutParams(widthPx, heightPx))
+        addView(guide, LayoutParams(widthPx, heightPx))
         isFocusable = true
         isFocusableInTouchMode = true
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -63,6 +67,7 @@ class PhoneScreenView(
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
+        if (guiding) return true
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
             pressing = isPrimaryPress(event)
@@ -141,6 +146,14 @@ class PhoneScreenView(
         send(ending, MotionEvent.ACTION_UP, SystemClock.uptimeMillis())
     }
 
+    /** Shows the aligning guide over the app and keeps the trackpad from it; null gives the screen back. */
+    fun showGuide(g: TouchGuideView.Guide?) {
+        // Any press in progress ends here, both ways: the app gets no lift without its press
+        if ((g != null) != guiding) resetPointer()
+        guiding = g != null
+        guide.guide = g
+    }
+
     /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
     fun resetPointer() {
         endSwipe()
@@ -190,6 +203,7 @@ class PhoneScreenView(
     /** The pointer over the panel without pressing: the cursor is shown, and two-finger slides swipe. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         logPointer("hover", event)
+        if (guiding) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> onHover(event.x, event.y)
             MotionEvent.ACTION_HOVER_EXIT -> onHoverExit(event.x, event.y)
@@ -228,6 +242,7 @@ class PhoneScreenView(
 
     /** Also used by the activity when the capture is taken by its own window. */
     fun onTrackpad(event: MotionEvent): Boolean {
+        if (guiding) return true
         val xRange = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
         val yRange = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
         if (loggedEvents < LOG_EVENTS || event.actionMasked != MotionEvent.ACTION_MOVE) {

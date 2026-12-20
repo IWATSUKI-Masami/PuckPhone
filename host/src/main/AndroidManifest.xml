@@ -3,6 +3,7 @@
     <!-- Following the real puck: its film in the camera, and the head's pose -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.HEAD_TRACKING" />
+    <uses-permission android:name="android.permission.HAND_TRACKING" />
 
     <queries>
         <!-- AuraCalib's lens and camera-to-head calibration -->

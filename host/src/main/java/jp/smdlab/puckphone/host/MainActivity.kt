@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -73,9 +74,13 @@ class MainActivity : ComponentActivity() {
     private val follower by lazy { PuckFollower(this, ::log) }
     /** Whether the puck screen follows the real puck (the "Follow puck" button). */
     private var following = true
+    /** The guide in the main window while aligning by finger. */
+    private lateinit var alignGuide: TouchGuideView
+    private val fingerAlign by lazy { FingerAlign(this, follower, ::showAlignGuide, ::log) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            fingerAlign.onFrame()
             placePhonePanel(frameTimeNanos)
             flySpacePanel(frameTimeNanos)
             foldCover(frameTimeNanos)
@@ -89,8 +94,12 @@ class MainActivity : ComponentActivity() {
         spaceScreen = SpaceScreenView(this, appLink)
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         setContentView(buildControls())
+        FingerAlign.load(this)?.let {
+            follower.correction = it
+            log("指で合わせた補正を使う（${FingerAlign.describe(it)}）")
+        }
         lifecycleScope.launch { startSession() }
-        val missing = FOLLOW_PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = (FOLLOW_PERMISSIONS + FingerAlign.HAND_TRACKING).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), FOLLOW_REQUEST)
     }
 
@@ -120,6 +129,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        fingerAlign.stop()
         follower.stop()
         tilt.stop()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
@@ -228,11 +238,7 @@ class MainActivity : ComponentActivity() {
     private fun placeOnPuck(panel: PanelEntity): Boolean {
         val s = session ?: return false
         val onPuck = follower.latest() ?: return false
-        val q = onPuck.panelToWorld.quaternion()
-        val t = onPuck.panelToWorld.translation
-        val inPerception = Pose(Vector3(t[0].toFloat(), t[1].toFloat(), t[2].toFloat()),
-            Quaternion(q[0].toFloat(), q[1].toFloat(), q[2].toFloat(), q[3].toFloat()))
-        panel.setPose(s.scene.perceptionSpace.transformPoseTo(inPerception, s.scene.activitySpace))
+        panel.setPose(s.activityPoseOf(onPuck.panelToWorld))
         // AURA sizes a panel by its pixels (about 2550 px/m): scaled down to the face's width
         val shown = panel.size.width
         if (shown > 0f) panel.setScale(onPuck.faceWidthM / shown)
@@ -422,10 +428,18 @@ class MainActivity : ComponentActivity() {
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
             addView(button("Follow puck") {
                 following = !following
-                if (following) startFollowing() else follower.stop()
+                if (following) startFollowing() else { fingerAlign.stop(); follower.stop() }
                 log("follow puck: $following")
             })
+            addView(button("Align by finger") { toggleFingerAlign() })
+            addView(button("Clear align") {
+                fingerAlign.stop()
+                follower.correction = Rigid.IDENTITY
+                FingerAlign.save(this@MainActivity, null)
+                log("指で合わせた補正を消した")
+            })
         }
+        alignGuide = TouchGuideView(this, detailed = true).apply { visibility = View.GONE }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
@@ -434,8 +448,23 @@ class MainActivity : ComponentActivity() {
             addView(TextView(context).apply { text = "PuckPhone spike"; textSize = 20f; setTextColor(Color.BLACK) })
             addView(buttons)
             addView(appButtons)
+            addView(alignGuide, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ALIGN_GUIDE_HEIGHT_PX))
             addView(ScrollView(context).apply { addView(logView) })
         }
+    }
+
+    private fun toggleFingerAlign() {
+        if (fingerAlign.isRunning) return fingerAlign.stop()
+        val s = session ?: return log("指で合わせる：セッションがまだ無い")
+        if (!following) return log("指で合わせる：Follow puck をオンにする")
+        fingerAlign.start(s)
+    }
+
+    /** The aligning guide on the puck screen and in the main window; null hides both. */
+    private fun showAlignGuide(g: TouchGuideView.Guide?) {
+        phone.showGuide(g)
+        alignGuide.guide = g
+        alignGuide.visibility = if (g == null) View.GONE else View.VISIBLE
     }
 
     fun log(message: String) {
@@ -452,6 +481,7 @@ class MainActivity : ComponentActivity() {
         private const val POSE_LOG_DELAY_MS = 3000L
         private val FOLLOW_PERMISSIONS = listOf(android.Manifest.permission.CAMERA, "android.permission.HEAD_TRACKING")
         private const val FOLLOW_REQUEST = 1
+        private const val ALIGN_GUIDE_HEIGHT_PX = 560
         /** Between the main window and the puck screen beside it. */
         private const val BESIDE_GAP_M = 0.05f
 

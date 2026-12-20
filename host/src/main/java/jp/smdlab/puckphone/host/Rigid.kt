@@ -25,6 +25,24 @@ class Rigid(val rotation: DoubleArray, val translation: DoubleArray) {
         return Rigid(r, apply(first.translation))
     }
 
+    /** The reverse transform: maps this one's target back to its source. */
+    fun inverse(): Rigid {
+        val rt = DoubleArray(9) { k -> rotation[(k % 3) * 3 + k / 3] }
+        val t = DoubleArray(3) { i -> -(rt[i * 3] * translation[0] + rt[i * 3 + 1] * translation[1] + rt[i * 3 + 2] * translation[2]) }
+        return Rigid(rt, t)
+    }
+
+    /** How far [other] is from this one: the distance between their origins (m) and the angle between their axes (°). */
+    fun differenceTo(other: Rigid): DoubleArray {
+        val d = sqrt((0 until 3).sumOf { (translation[it] - other.translation[it]).let { v -> v * v } })
+        val relative = inverse() * other
+        val trace = relative.rotation[0] + relative.rotation[4] + relative.rotation[8]
+        return doubleArrayOf(d, Math.toDegrees(kotlin.math.acos(((trace - 1) / 2).coerceIn(-1.0, 1.0))))
+    }
+
+    /** The top three rows of the 4 x 4, row by row (as [fromRows] reads them). */
+    fun rows(): List<Double> = (0 until 3).flatMap { i -> listOf(rotation[i * 3], rotation[i * 3 + 1], rotation[i * 3 + 2], translation[i]) }
+
     /** The rotation as a unit quaternion (x, y, z, w), as Jetpack XR's Pose takes it. */
     fun quaternion(): DoubleArray {
         val r = rotation

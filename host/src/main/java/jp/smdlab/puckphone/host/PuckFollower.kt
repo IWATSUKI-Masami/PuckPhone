@@ -24,8 +24,27 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class PuckFollower(private val activity: ComponentActivity, private val log: (String) -> Unit) {
 
-    /** Where the puck screen lies on the face, in the world (perception space), the face's width, and when it was seen. */
-    class OnPuck(val panelToWorld: Rigid, val faceWidthM: Float, val markers: Int, val uptimeMs: Long)
+    /**
+     * Where the puck screen lies on the face, in the world (perception space), the face's width, and when it was seen;
+     * [faceToHead]: the face in the head's axes as the camera and its calibration put it, before [correction];
+     * [headToWorld]: the head used for it; [panelToHead]: the puck screen in the head's axes (corrected).
+     */
+    class OnPuck(
+        val panelToWorld: Rigid,
+        val panelToHead: Rigid,
+        val faceToHead: Rigid,
+        val headToWorld: Rigid,
+        val faceWidthM: Float,
+        val markers: Int,
+        val uptimeMs: Long,
+    )
+
+    /**
+     * Applied in the head's axes after the calibration (correction x cameraToHead): what aligning by finger found
+     * ([FingerAlign]); identity when none.
+     */
+    @Volatile
+    var correction: Rigid = Rigid.IDENTITY
 
     private val latestSeen = AtomicReference<OnPuck?>(null)
     private val head = AtomicReference<Rigid?>(null)
@@ -45,6 +64,9 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
 
     /** Where the puck screen goes, if the puck was seen just now. */
     fun latest(): OnPuck? = latestSeen.get()?.takeIf { SystemClock.uptimeMillis() - it.uptimeMs < FRESH_MS }
+
+    /** The head in the world (perception space) now, while tracked. */
+    fun headNow(): Rigid? = head.get()
 
     /** With the session; says why when it cannot start. */
     fun start(session: Session) {
@@ -123,8 +145,10 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val headToWorld = head.get()
         if (found != null && headToWorld != null) {
             foundFrames++
-            val panelToWorld = headToWorld * c.cameraToHead * found.faceToCamera * PANEL_TO_FACE
-            latestSeen.set(OnPuck(panelToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis()))
+            val faceToHead = c.cameraToHead * found.faceToCamera
+            val panelToHead = correction * faceToHead * PANEL_TO_FACE
+            val panelToWorld = headToWorld * panelToHead
+            latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis()))
         }
         val now = SystemClock.uptimeMillis()
         if (now - lastLogMs >= LOG_EVERY_MS) {
