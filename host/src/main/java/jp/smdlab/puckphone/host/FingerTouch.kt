@@ -6,7 +6,7 @@ import kotlin.math.sqrt
  * Takes the touch points one by one: the index fingertip (the glasses' hand tracking, which looks right on the
  * finger) resting on a target of the film, while the camera tracks the film, gives a pair of points in the head's
  * axes for that target: where the tracking puts it, and where the finger says it is. With every target taken,
- * [fit] is the correction that brings the first onto the second ([PuckFollower.correction]).
+ * [fitCamera] puts the camera on the head (and corrects the lens's focal length) so the first comes onto the second.
  *
  * The fingertip joint lies inside the finger, about [fingerRadiusM] above the film, so the point taken is moved that
  * far into the face. A target is taken once the finger and the puck have both stayed still near it for [holdMs].
@@ -67,17 +67,15 @@ class FingerTouch(
         get() = taken >= touchCount
 
     /**
-     * One frame: [faceToHead] is the tracking's face (uncorrected), [correction] the one in use, both as the
-     * camera saw the puck; [fingertips] the index fingertips seen, in the head's axes (any hand).
+     * One frame: [faceToHead] is the tracking's face, as the camera and the calibration in use put it;
+     * [fingertips] the index fingertips seen, in the head's axes (any hand).
      */
-    fun sample(timeMs: Long, faceToHead: Rigid, correction: Rigid, fingertips: List<DoubleArray>): Step {
+    fun sample(timeMs: Long, faceToHead: Rigid, fingertips: List<DoubleArray>): Step {
         if (isDone) return Step.Done
         val target = next
-        val raw = faceToHead.apply(targetsOnFace[target])
-        val shown = correction.apply(raw)
+        val shown = faceToHead.apply(targetsOnFace[target])
         // The face's z points into the puck: the finger's surface point is the joint moved that way by the finger's radius
-        val faceToShown = correction * faceToHead
-        val into = DoubleArray(3) { faceToShown.rotation[it * 3 + 2] }
+        val into = DoubleArray(3) { faceToHead.rotation[it * 3 + 2] }
         val onFilm = fingertips.map { tip -> DoubleArray(3) { tip[it] + into[it] * fingerRadiusM } }
         val finger = onFilm.minByOrNull { PointFit.squaredDistance(it, shown) }
         val distance = finger?.let { sqrt(PointFit.squaredDistance(it, shown)) }
@@ -87,7 +85,7 @@ class FingerTouch(
             return Step.Waiting(target, distance)
         }
         val since = nearSinceMs ?: timeMs.also { nearSinceMs = it }
-        window.addLast(Sample(timeMs, finger, raw))
+        window.addLast(Sample(timeMs, finger, shown))
         while (window.first().timeMs < timeMs - holdMs) window.removeFirst()
         if (!still(window)) {
             // Moving: the hold starts again from the samples still in the window
@@ -102,12 +100,18 @@ class FingerTouch(
         touched += fingerMean
         window.clear()
         nearSinceMs = null
-        val shownMean = correction.apply(trackedMean)
-        return Step.Took(target, DoubleArray(3) { fingerMean[it] - shownMean[it] })
+        return Step.Took(target, DoubleArray(3) { fingerMean[it] - trackedMean[it] })
     }
 
-    /** The correction from every target taken (null until all are, or when they do not fix one). */
+    /** The rigid move from where the tracking put the targets to where the finger was (null until all are taken). */
     fun fit(): PointFit.Result? = if (!isDone) null else PointFit.rigid(tracked, touched)
+
+    /**
+     * The camera on the head from every target taken, the tracking having used [cameraToHead]; with [fitDepthScale],
+     * also the factor for the lens's focal lengths ([CameraFit]). Null until all are taken, or when they do not fix it.
+     */
+    fun fitCamera(cameraToHead: Rigid, fitDepthScale: Boolean): CameraFit.Result? =
+        if (!isDone) null else CameraFit.fit(cameraToHead, tracked, touched, fitDepthScale)
 
     private fun still(samples: Collection<Sample>): Boolean {
         fun spread(points: List<DoubleArray>): Double {

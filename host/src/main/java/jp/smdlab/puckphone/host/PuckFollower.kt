@@ -26,8 +26,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
 
     /**
      * Where the puck screen lies on the face, in the world (perception space), the face's width, and when it was seen;
-     * [faceToHead]: the face in the head's axes as the camera and its calibration put it, before [correction];
-     * [headToWorld]: the head used for it; [panelToHead]: the puck screen in the head's axes (corrected).
+     * [faceToHead]: the face in the head's axes as the camera and its calibration put it;
+     * [headToWorld]: the head used for it; [panelToHead]: the puck screen in the head's axes.
      */
     class OnPuck(
         val panelToWorld: Rigid,
@@ -38,13 +38,6 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val markers: Int,
         val uptimeMs: Long,
     )
-
-    /**
-     * Applied in the head's axes after the calibration (correction x cameraToHead): what aligning by finger found
-     * ([FingerAlign]); identity when none.
-     */
-    @Volatile
-    var correction: Rigid = Rigid.IDENTITY
 
     private val latestSeen = AtomicReference<OnPuck?>(null)
     private val head = AtomicReference<Rigid?>(null)
@@ -57,6 +50,15 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private var lastLogMs = 0L
     private var frames = 0
     private var foundFrames = 0
+
+    /** The calibration in use, once loaded. */
+    val calibration: CameraCalibration?
+        get() = loaded
+
+    /** The next start reads the calibration again (after aligning by finger saved a new one). Call while stopped. */
+    fun forgetCalibration() {
+        loaded = null
+    }
 
     /** Started or starting. */
     val isRunning: Boolean
@@ -88,8 +90,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             }
             camera = PuckCamera(activity, c.width, c.height, log, onClosed = t::close) { pixels, _ -> onFrame(t, c, pixels) }
                 .also { it.start() }
-            log("追跡：パックのフィルムを探す（レンズ %.0f px、カメラは頭の中心から %.1f cm）".format(c.fx,
-                100 * kotlin.math.sqrt(c.cameraToHead.translation.sumOf { it * it })))
+            log("追跡：パックのフィルムを探す（レンズ %.0f px：%s、カメラは頭の中心から %.1f cm：%s）".format(c.fx, c.lensSource,
+                100 * kotlin.math.sqrt(c.cameraToHead.translation.sumOf { it * it }), c.headSource))
         }
     }
 
@@ -113,7 +115,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             log("追跡：OpenCV を読み込めない")
             return null
         }
-        return CameraCalibration.read(activity) { log("追跡できない：$it") }
+        val read = CameraCalibration.read(activity, { log("追跡：$it") }) { log("追跡できない：$it") } ?: return null
+        return FingerAlign.withSavedFit(activity, read, log)
     }
 
     private fun followHead(session: Session): Boolean {
@@ -146,7 +149,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         if (found != null && headToWorld != null) {
             foundFrames++
             val faceToHead = c.cameraToHead * found.faceToCamera
-            val panelToHead = correction * faceToHead * PANEL_TO_FACE
+            val panelToHead = faceToHead * PANEL_TO_FACE
             val panelToWorld = headToWorld * panelToHead
             latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis()))
         }

@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 
 /**
- * The glasses' camera as AuraCalib measured it (its ContentProvider): the lens, and where the camera
- * is on the head. Both are needed to put a thing the camera tracks where it really is.
+ * The glasses' camera: the lens, and where the camera is on the head. Both are needed to put a thing the camera tracks
+ * where it really is. Each comes from AuraCalib (its ContentProvider) when it measured it, or else is the model's
+ * (MODEL_LENS, [MODEL_CAMERA_TO_HEAD]); aligning by finger then puts the camera on the head and, for the model's lens,
+ * corrects its focal lengths ([withFit]).
  */
 class CameraCalibration(
     /** The lens for frames of [width] x [height]: focal lengths and centre in px, distortion k1 k2 p1 p2 k3. */
@@ -18,15 +20,50 @@ class CameraCalibration(
     val distortion: DoubleArray,
     /** Camera axes as OpenCV's (x right, y down, z ahead) to the head's as Jetpack XR's (x right, y up, z back). */
     val cameraToHead: Rigid,
+    /** The lens is the model's, not this camera's as AuraCalib measured it. */
+    val isModelLens: Boolean,
+    /** Where [cameraToHead] came from, to tell the user. */
+    val headSource: String,
+    /** The factor the focal lengths were corrected by (1: as measured, or the model's). */
+    val focalScale: Double = 1.0,
 ) {
+    /** The focal length across before any correction by finger: tells whether a saved fit was made for this lens. */
+    val baseFx: Double
+        get() = fx / focalScale
+
+    val lensSource: String
+        get() = (if (isModelLens) "機種の既定値" else "AuraCalib") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
+
+    /** With the camera on the head as aligning by finger found it, and the base focal lengths times [focalScale]. */
+    fun withFit(cameraToHead: Rigid, focalScale: Double, headSource: String): CameraCalibration =
+        CameraCalibration(width, height, baseFx * focalScale, fy / this.focalScale * focalScale, cx, cy, distortion,
+            cameraToHead, isModelLens, headSource, focalScale)
+
     companion object {
         private const val AUTHORITY = "jp.smdlab.auracalib.lens"
         private val LENS_COLUMNS = listOf("fx", "fy", "cx", "cy")
         private val DISTORTION_COLUMNS = listOf("k1", "k2", "p1", "p2", "k3")
         private val HEAD_COLUMNS = (0 until 3).flatMap { r -> (0 until 4).map { c -> "m$r$c" } }
 
-        /** Reads both from AuraCalib; on failure, says what is missing through [problem] and returns null. */
-        fun read(context: Context, problem: (String) -> Unit): CameraCalibration? {
+        /** The model's lens: an AURA's camera as AuraCalib measured it on 2026-12-20 (60 views of its board, 0.26 px). */
+        private const val MODEL_WIDTH = 1280
+        private const val MODEL_HEIGHT = 720
+        private val MODEL_LENS = listOf(870.21, 872.92, 632.72, 364.64)
+        private val MODEL_DISTORTION = doubleArrayOf(-0.0312, -0.0564, 0.0033, -0.0016, 0.158)
+
+        /**
+         * The model's camera on the head (AuraCalib, 2026-12-20): its axes turned to the head's, 0.7 cm left of the
+         * head's centre, 2.2 cm up and 2.3 cm ahead. Only a start: aligning by finger finds this camera's.
+         */
+        val MODEL_CAMERA_TO_HEAD = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0), doubleArrayOf(-0.007, 0.022, -0.023))
+
+        /**
+         * Reads both from AuraCalib, taking the model's for what it has not measured (said through [note]; with AuraCalib
+         * not installed, the provider is missing and nothing is measured); null, said through [problem], when reading
+         * fails or its values are wrong: a provider that failed once is not taken as "not measured", or the model's
+         * values would quietly replace the measured ones.
+         */
+        fun read(context: Context, note: (String) -> Unit, problem: (String) -> Unit): CameraCalibration? {
             val resolver = context.contentResolver
             val lens = runCatching {
                 resolver.query(Uri.parse("content://$AUTHORITY/camera"), null, null, null, null)?.use { c ->
@@ -35,21 +72,23 @@ class CameraCalibration(
                     val size = c.getInt(c.getColumnIndexOrThrow("width")) to c.getInt(c.getColumnIndexOrThrow("height"))
                     Triple(size, LENS_COLUMNS.map(::d), DISTORTION_COLUMNS.map(::d).toDoubleArray())
                 }
-            }.getOrElse { e -> problem("AuraCalib を読めない（入っているか）: $e"); return null }
-                ?: run { problem("AuraCalib でレンズを校正していない"); return null }
+            }.getOrElse { e -> problem("AuraCalib のレンズを読めない（もう一度 Follow puck を押す）: $e"); return null }
             val head = runCatching {
                 resolver.query(Uri.parse("content://$AUTHORITY/head"), null, null, null, null)?.use { c ->
                     if (!c.moveToFirst()) return@use null
                     Rigid.fromRows(HEAD_COLUMNS.map { c.getDouble(c.getColumnIndexOrThrow(it)) })
                 }
-            }.getOrElse { e -> problem("目とカメラの位置合わせを読めない: $e"); return null }
-                ?: run { problem("AuraCalib で目とカメラの位置合わせをしていない"); return null }
-            val (size, k, distortion) = lens
+            }.getOrElse { e -> problem("AuraCalib の目とカメラの位置合わせを読めない（もう一度 Follow puck を押す）: $e"); return null }
+            if (lens == null) note("レンズは機種の既定値を使う（AuraCalib で校正していない）。焦点距離は指で合わせると直る")
+            if (head == null) note("カメラの位置は機種の既定値から始める（AuraCalib で位置合わせをしていない）。指で合わせると決まる")
+            val (size, k, distortion) = lens ?: Triple(MODEL_WIDTH to MODEL_HEIGHT, MODEL_LENS, MODEL_DISTORTION)
             if (distortion.any { !it.isFinite() } || k.any { !it.isFinite() || it <= 0 }) {
-                problem("レンズの値がおかしい")
+                problem("AuraCalib のレンズの値がおかしい")
                 return null
             }
-            return CameraCalibration(size.first, size.second, k[0], k[1], k[2], k[3], distortion, head)
+            return CameraCalibration(size.first, size.second, k[0], k[1], k[2], k[3], distortion,
+                head ?: MODEL_CAMERA_TO_HEAD, isModelLens = lens == null,
+                headSource = if (head == null) "機種の既定値" else "AuraCalib")
         }
     }
 }

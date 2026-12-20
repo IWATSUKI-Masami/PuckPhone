@@ -15,14 +15,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.acos
 import kotlin.math.sqrt
 
 /**
  * Aligning by finger: each round, the user first holds the puck to a frame shown in the air ([AlignFrame], as for a
  * passport photo), then touches the film's numbered targets with the index fingertip, which the glasses'
- * hand tracking places where it looks right, and the puck screen's placement is corrected to match
- * ([PuckFollower.correction], kept across runs). Drives [FingerTouch] every frame and shows [TouchGuideView.Guide]s.
+ * hand tracking places where it looks right. From the touches it finds where the camera is on the head and, when the
+ * lens is the model's, how far off its focal length is ([CameraFit]); both are kept across runs ([withSavedFit]) and
+ * [onCalibrated] restarts the tracking with them. Drives [FingerTouch] every frame and shows [TouchGuideView.Guide]s.
  * On the main thread.
  */
 class FingerAlign(
@@ -30,6 +30,8 @@ class FingerAlign(
     private val follower: PuckFollower,
     private val show: (TouchGuideView.Guide?) -> Unit,
     private val log: (String) -> Unit,
+    /** A new calibration was saved: the tracking is to read it again. */
+    private val onCalibrated: () -> Unit,
 ) {
     private val targetsMm = PuckFilm.TOUCH_POINT_IDS.map { checkNotNull(PuckFilm.centre(it)) { "touch point $it is on no film" } }
     private var touch: FingerTouch? = null
@@ -58,6 +60,10 @@ class FingerAlign(
             log("指で合わせる：パックの追跡が止まっている（Follow puck を押す）")
             return false
         }
+        if (follower.calibration == null) {
+            log("指で合わせる：追跡がまだ始まっていない（少し待って押し直す）")
+            return false
+        }
         if (activity.checkSelfPermission(HAND_TRACKING) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             log("指で合わせる：手の追跡の許可が無い（adb shell pm grant jp.smdlab.puckphone.host $HAND_TRACKING）")
             return false
@@ -80,7 +86,7 @@ class FingerAlign(
         onFrameSinceMs = null
         touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS)
         frame = runCatching { AlignFrame(activity, s) }.getOrElse { e -> log("指で合わせる：枠を出せない: $e"); null }
-        log("指で合わせる：パックを $ROUNDS か所に置き、それぞれで印 1〜5 を順に人差し指の爪の先で触る（いまの補正 ${describe(follower.correction)}）")
+        log("指で合わせる：パックを $ROUNDS か所に置き、それぞれで印 1〜5 を順に人差し指の爪の先で触る（いまのレンズ：${follower.calibration?.lensSource}、カメラの位置：${follower.calibration?.headSource}）")
         return true
     }
 
@@ -128,7 +134,7 @@ class FingerAlign(
         }
         val worldToHead = onPuck.headToWorld.inverse()
         val fingertips = tips.mapNotNull { it.get()?.let(worldToHead::apply) }
-        when (val step = t.sample(now, onPuck.faceToHead, follower.correction, fingertips)) {
+        when (val step = t.sample(now, onPuck.faceToHead, fingertips)) {
             is FingerTouch.Step.Waiting -> {
                 val note = step.distanceM?.let { "指先から印まで %.0f mm".format(it * MM_PER_M) } ?: "指が見えない：手をグラスの前に"
                 guide(t, step.held, note)
@@ -178,7 +184,7 @@ class FingerAlign(
         if (diff == null || diff[0] > FRAME_NEAR_M || diff[1] > FRAME_NEAR_DEG) {
             onFrameSinceMs = null
             val note = diff?.let {
-                "枠まで %.0f mm、%.0f°（合わないときは Clear align で前の補正を消す）"
+                "枠まで %.0f mm、%.0f°（合わないときは Clear align で前の結果を消す）"
                     .format(roundTo(it[0] * MM_PER_M, NOTE_MM_STEP), roundTo(it[1], NOTE_DEG_STEP))
             } ?: "パックが見えない：フィルムをカメラに向ける"
             guide(t, 0f, note, placing = true)
@@ -216,22 +222,55 @@ class FingerAlign(
     private fun finish(t: FingerTouch) {
         if (finished) return
         finished = true
-        val fit = t.fit()
-        when {
-            fit == null -> log("指で合わせる：印が一直線に並んでいて補正を決められない。やり直す")
-            fit.rmsM > MAX_RMS_M -> log("指で合わせる：印どうしが合わない（残りのずれ %.1f mm）。補正しない。やり直す".format(fit.rmsM * MM_PER_M))
-            !isSmall(fit.rigid) -> log("指で合わせる：補正が大きすぎる（${describe(fit.rigid)}）。補正しない。やり直す")
-            else -> {
-                follower.correction = fit.rigid
-                save(activity, fit.rigid)
-                log("指で合わせる：補正した（${describe(fit.rigid)}、残りのずれ %.1f mm）。保存した".format(fit.rmsM * MM_PER_M))
-            }
+        val c = follower.calibration
+        val result = c?.let { judge(t, it) }
+        if (c != null && result != null) {
+            val (fit, note) = result
+            val focalScale = c.focalScale * fit.depthScale
+            saveFit(activity, SavedFit(fit.cameraToHead, focalScale, c.baseFx))
+            log("指で合わせる：カメラの位置を決めた（${describeCamera(fit.cameraToHead)}、残りのずれ %.1f mm）%s。保存した"
+                .format(fit.rmsM * MM_PER_M, note))
         }
         guide(t, 0f, "おわり")
-        // Leaves the guide up a moment, then the puck screen is the app's again
+        // Leaves the guide up a moment, then the puck screen is the app's again, tracked with what was found. Stopped
+        // meanwhile (by the button or a pause), the result is applied all the same; only a new alignment begun meanwhile
+        // keeps the tracking it started with (the result is still read at the tracking's next start)
         activity.lifecycleScope.launch {
             delay(DONE_SHOWN_MS)
             if (touch === t) stop()
+            if (result != null && touch == null) onCalibrated()
+        }
+    }
+
+    /**
+     * The camera's place (and the focal length's factor, applied only to the model's lens) from the touches, with a note
+     * on the focal length; null, said in the log, when the touches do not give a believable one.
+     */
+    private fun judge(t: FingerTouch, c: CameraCalibration): Pair<CameraFit.Result, String>? {
+        val scaled = t.fitCamera(c.cameraToHead, fitDepthScale = true)
+        val rigid = t.fitCamera(c.cameraToHead, fitDepthScale = false)
+        if (scaled == null || rigid == null) {
+            log("指で合わせる：印が一直線に並んでいてカメラの位置を決められない。やり直す")
+            return null
+        }
+        val scaleNote = "焦点距離は ×%.3f が合う（剛体のままなら残り %.1f mm）".format(scaled.depthScale, rigid.rmsM * MM_PER_M)
+        val fit = if (c.isModelLens) scaled else rigid
+        val focalScale = c.focalScale * fit.depthScale
+        return when {
+            focalScale !in CameraFit.MIN_SCALE..CameraFit.MAX_SCALE -> null.also {
+                log("指で合わせる：焦点距離の倍率が合わせて ×%.3f になり、大きすぎる。保存しない。Clear align で前の結果を消してやり直す".format(focalScale))
+            }
+            c.isModelLens && CameraFit.isAtEdge(scaled.depthScale) -> null.also {
+                log("指で合わせる：焦点距離の倍率が決まらない（$scaleNote）。保存しない。距離を変えてやり直す")
+            }
+            fit.rmsM > MAX_RMS_M -> null.also {
+                log("指で合わせる：印どうしが合わない（残りのずれ %.1f mm）。保存しない。やり直す".format(fit.rmsM * MM_PER_M))
+            }
+            !isBelievable(fit.cameraToHead) -> null.also {
+                log("指で合わせる：カメラの位置がありえない（${describeCamera(fit.cameraToHead)}）。保存しない。やり直す")
+            }
+            c.isModelLens -> fit to "、$scaleNote。焦点距離を直した"
+            else -> fit to "、$scaleNote。レンズは AuraCalib の値のまま"
         }
     }
 
@@ -253,42 +292,79 @@ class FingerAlign(
         private const val NOTE_DEG_STEP = 3.0
         /** The hold's ring grows in this many steps. */
         private const val HOLD_STEPS = 20
-        /** Where and how to hold the puck each round: different distances, sides and tilts, so a turn is told from a shift. */
+        /**
+         * Where and how to hold the puck each round: different sides and tilts, so a turn is told from a shift, and
+         * distances as far apart as the arms allow, so the focal length is told from where the camera is (with a
+         * fingertip off by 8 mm, the focal length's factor is found to about 2 % from 25 to 55 cm, 3.6 % from 30 to 50 cm).
+         */
         private val PLACES = listOf(
             PuckPlace("1：正面、40 cm、まっすぐ", across = 0f, distanceM = 0.40f, yawDeg = 0f, pitchDeg = 0f),
-            PuckPlace("2：少し左、30 cm、右の辺を奥へ 25°", across = -0.6f, distanceM = 0.30f, yawDeg = 25f, pitchDeg = 0f),
-            PuckPlace("3：少し右、50 cm、上を奥へ 25°", across = 0.6f, distanceM = 0.50f, yawDeg = 0f, pitchDeg = 25f),
+            PuckPlace("2：少し左、25 cm、右の辺を奥へ 25°", across = -0.6f, distanceM = 0.25f, yawDeg = 25f, pitchDeg = 0f),
+            PuckPlace("3：少し右、55 cm、上を奥へ 25°", across = 0.6f, distanceM = 0.55f, yawDeg = 0f, pitchDeg = 25f),
         )
         private val ROUNDS = PLACES.size
-        /** The points should agree to within this after the correction, or the touches were off. */
+        /** The points should agree to within this after the fit, or the touches were off. */
         private const val MAX_RMS_M = 0.006
-        /** A correction beyond these is not a calibration's error but a mistake. */
-        private const val MAX_SHIFT_M = 0.05
-        private const val MAX_TURN_DEG = 10.0
+        /**
+         * A camera farther than this from the head's centre, or turned more than this from the model's, is not where it
+         * is but a mistake.
+         */
+        private const val MAX_CAMERA_FROM_HEAD_M = 0.15
+        private const val MAX_CAMERA_TURN_DEG = 10.0
+        /** A saved fit is for the lens it was made with: a base focal length further off than this is another lens. */
+        private const val SAME_LENS = 1e-3
         private const val PREFS = "finger_align"
-        private const val KEY = "correction"
+        private const val KEY_FIT = "camera_fit"
+        /** What earlier versions saved: a correction on top of AuraCalib's camera, no longer read. */
+        private const val KEY_OLD = "correction"
+        private const val SAVED_VALUES = 14
 
-        /** The correction saved by the last alignment, or null. */
-        fun load(context: Context): Rigid? {
-            val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return null
-            val values = saved.split(',').mapNotNull { it.toDoubleOrNull() }
-            return Rigid.fromRows(values)?.takeIf(::isSmall)
-        }
+        /** What aligning by finger found: the camera on the head, the factor for the focal lengths, and the lens's base fx. */
+        class SavedFit(val cameraToHead: Rigid, val focalScale: Double, val baseFx: Double)
 
-        fun save(context: Context, correction: Rigid?) {
+        fun saveFit(context: Context, fit: SavedFit?) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
-                if (correction == null) remove(KEY) else putString(KEY, correction.rows().joinToString(","))
+                remove(KEY_OLD)
+                if (fit == null) remove(KEY_FIT)
+                else putString(KEY_FIT, (fit.cameraToHead.rows() + fit.focalScale + fit.baseFx).joinToString(","))
             }.apply()
         }
 
-        fun turnDeg(r: Rigid): Double {
-            val trace = r.rotation[0] + r.rotation[4] + r.rotation[8]
-            return Math.toDegrees(acos(((trace - 1) / 2).coerceIn(-1.0, 1.0)))
+        /** The fit saved by the last alignment; null when there is none, or (said through [log]) when it is unusable. */
+        fun loadFit(context: Context, log: (String) -> Unit): SavedFit? {
+            val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FIT, null) ?: return null
+            val values = saved.split(',').mapNotNull { it.toDoubleOrNull() }
+            val camera = values.takeIf { it.size == SAVED_VALUES }?.let { Rigid.fromRows(it.take(12)) }
+            return when {
+                camera == null -> null.also { log("追跡：指で合わせた結果が読めない（もう一度指で合わせる）") }
+                !isBelievable(camera) || values[12] !in CameraFit.MIN_SCALE..CameraFit.MAX_SCALE -> null.also {
+                    log("追跡：指で合わせた結果がありえない値なので使わない（もう一度指で合わせる）")
+                }
+                else -> SavedFit(camera, values[12], values[13])
+            }
         }
 
-        fun isSmall(r: Rigid): Boolean = norm(r.translation) <= MAX_SHIFT_M && turnDeg(r) <= MAX_TURN_DEG
+        /** [c] with the fit saved by the last alignment, when it was made for the same lens; else [c] as it is. */
+        fun withSavedFit(context: Context, c: CameraCalibration, log: (String) -> Unit): CameraCalibration {
+            val fit = loadFit(context, log) ?: return c
+            if (kotlin.math.abs(fit.baseFx - c.baseFx) > SAME_LENS * c.baseFx) {
+                log("追跡：指で合わせた結果は別のレンズの値で求めたので使わない（もう一度指で合わせる）")
+                return c
+            }
+            return c.withFit(fit.cameraToHead, fit.focalScale, "指で合わせた結果")
+        }
 
-        fun describe(r: Rigid): String = "%.1f mm、%.2f°".format(norm(r.translation) * MM_PER_M, turnDeg(r))
+        /** Near the head's centre, and turned as the model's camera is, give or take a little. */
+        fun isBelievable(cameraToHead: Rigid): Boolean =
+            norm(cameraToHead.translation) <= MAX_CAMERA_FROM_HEAD_M &&
+                cameraToHead.differenceTo(CameraCalibration.MODEL_CAMERA_TO_HEAD)[1] <= MAX_CAMERA_TURN_DEG
+
+        /** Where the camera is from the head's centre: right, up and ahead (cm), and how far it is turned from the model's. */
+        fun describeCamera(cameraToHead: Rigid): String {
+            val t = cameraToHead.translation
+            return "右 %+.1f cm、上 %+.1f cm、前 %+.1f cm、機種の向きから %.1f°".format(t[0] * 100, t[1] * 100, -t[2] * 100,
+                cameraToHead.differenceTo(CameraCalibration.MODEL_CAMERA_TO_HEAD)[1])
+        }
 
         private fun roundTo(value: Double, step: Double): Double = kotlin.math.round(value / step) * step
 

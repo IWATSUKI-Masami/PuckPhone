@@ -98,14 +98,14 @@ class FingerAlignTest {
             assertEquals(target, touch.next)
             var took: FingerTouch.Step.Took? = null
             while (took == null) {
-                val step = touch.sample(time, faceToHead, Rigid.IDENTITY, listOf(fingertip(target)))
+                val step = touch.sample(time, faceToHead, listOf(fingertip(target)))
                 took = step as? FingerTouch.Step.Took
                 time += FRAME_MS
                 assertTrue("took too long", time < (target + 1) * 2 * FingerTouch.HOLD_MS)
             }
             assertEquals(target, took.target)
         }
-        assertTrue(touch.sample(time, faceToHead, Rigid.IDENTITY, emptyList()) is FingerTouch.Step.Done)
+        assertTrue(touch.sample(time, faceToHead, emptyList()) is FingerTouch.Step.Done)
         val fit = touch.fit()
         assertNotNull(fit)
         // Not exact: the finger's radius is taken along the face as tracked, 0.8° off the real one
@@ -125,7 +125,7 @@ class FingerAlignTest {
                 val real = error * places[place]
                 val onFilm = real.apply(targets[target])
                 val tip = DoubleArray(3) { onFilm[it] - real.rotation[it * 3 + 2] * FingerTouch.FINGER_RADIUS_M }
-                while (touch.sample(time, places[place], Rigid.IDENTITY, listOf(tip)) !is FingerTouch.Step.Took) {
+                while (touch.sample(time, places[place], listOf(tip)) !is FingerTouch.Step.Took) {
                     time += FRAME_MS
                 }
                 time += FRAME_MS
@@ -139,13 +139,13 @@ class FingerAlignTest {
     fun `a finger far from the target, or moving, is not taken`() {
         val touch = FingerTouch(targets)
         val elsewhere = fingertip(1) // the second target while the first is wanted
-        repeat(100) { i -> assertTrue(touch.sample(i * FRAME_MS, faceToHead, Rigid.IDENTITY, listOf(elsewhere)) is FingerTouch.Step.Waiting) }
+        repeat(100) { i -> assertTrue(touch.sample(i * FRAME_MS, faceToHead, listOf(elsewhere)) is FingerTouch.Step.Waiting) }
         // Near the first target but sliding back and forth by 2 cm
         val near = fingertip(0)
         repeat(100) { i ->
             val wobble = if (i % 2 == 0) 0.01 else -0.005
             val tip = doubleArrayOf(near[0] + wobble, near[1], near[2])
-            assertTrue(touch.sample(i * FRAME_MS, faceToHead, Rigid.IDENTITY, listOf(tip)) is FingerTouch.Step.Waiting)
+            assertTrue(touch.sample(i * FRAME_MS, faceToHead, listOf(tip)) is FingerTouch.Step.Waiting)
         }
         assertEquals(0, touch.next)
         assertNull(touch.fit())
@@ -154,11 +154,11 @@ class FingerAlignTest {
     @Test
     fun `the hold builds up while the finger rests`() {
         val touch = FingerTouch(targets)
-        val first = touch.sample(0, faceToHead, Rigid.IDENTITY, listOf(fingertip(0))) as FingerTouch.Step.Waiting
-        val later = touch.sample(FingerTouch.HOLD_MS / 2, faceToHead, Rigid.IDENTITY, listOf(fingertip(0))) as FingerTouch.Step.Waiting
+        val first = touch.sample(0, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
+        val later = touch.sample(FingerTouch.HOLD_MS / 2, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
         assertEquals(0f, first.held, 1e-6f)
         assertEquals(0.5f, later.held, 0.01f)
-        val none = touch.sample(FingerTouch.HOLD_MS, faceToHead, Rigid.IDENTITY, emptyList()) as FingerTouch.Step.Waiting
+        val none = touch.sample(FingerTouch.HOLD_MS, faceToHead, emptyList()) as FingerTouch.Step.Waiting
         assertNull(none.distanceM)
         assertEquals(0f, none.held, 1e-6f)
     }

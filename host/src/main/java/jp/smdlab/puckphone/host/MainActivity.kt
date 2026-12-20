@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
     private var following = true
     /** The guide in the main window while aligning by finger. */
     private lateinit var alignGuide: TouchGuideView
-    private val fingerAlign by lazy { FingerAlign(this, follower, ::showAlignGuide, ::log) }
+    private val fingerAlign by lazy { FingerAlign(this, follower, ::showAlignGuide, ::log, ::recalibrate) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -94,10 +94,6 @@ class MainActivity : ComponentActivity() {
         spaceScreen = SpaceScreenView(this, appLink)
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         setContentView(buildControls())
-        FingerAlign.load(this)?.let {
-            follower.correction = it
-            log("指で合わせた補正を使う（${FingerAlign.describe(it)}）")
-        }
         lifecycleScope.launch { startSession() }
         val missing = (FOLLOW_PERMISSIONS + FingerAlign.HAND_TRACKING).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), FOLLOW_REQUEST)
@@ -108,6 +104,14 @@ class MainActivity : ComponentActivity() {
         if (requestCode != FOLLOW_REQUEST) return
         permissions.zip(grantResults.toTypedArray()).filter { it.second != PackageManager.PERMISSION_GRANTED }
             .forEach { log("許可されなかった：${it.first}（adb shell pm grant jp.smdlab.puckphone.host ${it.first}）") }
+        startFollowing()
+    }
+
+    /** The tracking reads the calibration again (aligning by finger saved or cleared one). */
+    private fun recalibrate() {
+        if (!follower.isRunning) return follower.forgetCalibration()
+        follower.stop()
+        follower.forgetCalibration()
         startFollowing()
     }
 
@@ -434,9 +438,9 @@ class MainActivity : ComponentActivity() {
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Clear align") {
                 fingerAlign.stop()
-                follower.correction = Rigid.IDENTITY
-                FingerAlign.save(this@MainActivity, null)
-                log("指で合わせた補正を消した")
+                FingerAlign.saveFit(this@MainActivity, null)
+                log("指で合わせた結果を消した")
+                recalibrate()
             })
         }
         alignGuide = TouchGuideView(this, detailed = true).apply { visibility = View.GONE }
