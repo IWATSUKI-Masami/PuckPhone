@@ -30,24 +30,50 @@ $$
   大きさの分かっている物（ボードやフィルムのマーカー）を写すと、初めて距離まで決まります（PnP、解説 §6）。
   このとき、焦点距離 $f$ がずれていると、物の距離がその割合だけずれます（§5 で使います）。
 
-グラスの表示も同じ形で、頭の座標の点が、目の位置 $E$ と表示の投影で、片目ずつ表示の画素になります。
-カメラで見た物を表示に重ねるには、上の列（カメラ）を逆にたどって世界の点を求め、下の列（表示）で描きます。
-**どの段の値がずれても、重ねた物はずれて見えます。** 校正とは、この各段の値を求めることです。
-
 ![世界の点が画素になるまで](figures/projection.ja.svg)
 
-*図 1　世界の点から画素まで（AuraCalib の解説の図 2b と同じ）。上の列がカメラ、下の列が表示。①②③ は、それぞれの段を決める校正。*
+*図 1　世界の点から画素まで（AuraCalib の解説の図 2b と同じ）。矢印 1 本が変換 1 つ。右はグラスの拡大で、カメラ $C$・頭 $H$・目 $E$・表示 $S$ の位置関係（ARToolKit の座標系の説明 [11] と、Kato と Billinghurst の式 [10] の形にならった）。*
 
-| 段階 | 求めるもの | 標準的な手法 | 解説 [4] |
-|---|---|---|---|
-| ① レンズ | $K, \mathbf{d}$（焦点距離・画像の中心・歪み） | チェッカーボードを使う Zhang の方法 [2] | §3・§4 |
-| ② カメラと頭 | $X = T_{C \to H}$ | 手眼校正 $AX = XB$ [5, 6] | §7 |
-| ③ 表示と目 | $E$ と表示の投影（目ごとの 3×4 行列） | SPAAM [7] | §8 |
+行列を省略せずに書くと、世界の点 $(X, Y, Z)$ がカメラの画素 $(u, v)$ になるまでは次のとおりです（同次座標。$s$ は奥行き $Z_C$ で、割り算で消えます。解説 §2.2）。
+
+$$
+s \begin{bmatrix} u \\ v \\ 1 \end{bmatrix}
+= \underbrace{\begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix}}_{K\ (\text{①})}
+\begin{bmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \\ 0 & 0 & 1 & 0 \end{bmatrix}
+\underbrace{\begin{bmatrix} r_{11} & r_{12} & r_{13} & t_1 \\ r_{21} & r_{22} & r_{23} & t_2 \\ r_{31} & r_{32} & r_{33} & t_3 \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{X^{-1}\ (\text{②})}
+\underbrace{\begin{bmatrix} h_{11} & h_{12} & h_{13} & h_{14} \\ h_{21} & h_{22} & h_{23} & h_{24} \\ h_{31} & h_{32} & h_{33} & h_{34} \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{H^{-1}\ (\text{追跡})}
+\begin{bmatrix} X \\ Y \\ Z \\ 1 \end{bmatrix}
+$$
+
+実際のレンズでは、$Z_C$ での割り算と $K$ の間に歪み $\mathbf{d} = (k_1, k_2, p_1, p_2, k_3)$ が入ります（図 1b）。
+表示も同じ形で、目への変換 $E$ と表示への投影 $Q$ をまとめた 3×4 行列 $G = Q\,E$ で、$w\,(x_s, y_s, 1)^\top = G\,H^{-1}(X, Y, Z, 1)^\top$ と書けます [7, 10]。
+
+![ボードの点が画素になるまで](figures/camera_model.ja.svg)
+
+*図 1b　ボードの点 $\mathbf{p}_B$ が画素 $(u, v)$ になるまで（解説の図 2d と同じ）。(a) ボード → カメラ、(b) 理想の像の面への透視投影、(c) 歪みと $K$ で画素へ。*
+
+この式の中の値のうち、**変わらないもの（$K, \mathbf{d}, X, G$）を、3 次元の点とそれが写った画素の組をたくさん集めて求めるのが校正**です。
+頭の姿勢 $H$ は毎フレーム追跡で測り、校正中のボードの姿勢 $B_i$ は校正の中で一緒に推定します。
+
+| 段階 | 行列 | 中の値（自由度） | 標準的な手法 | 解説 [4] |
+|---|---|---|---|---|
+| ① レンズ | $K$、$\mathbf{d}$ | $f_x, f_y, c_x, c_y$（4）、$k_1, k_2, p_1, p_2, k_3$（5） | チェッカーボードを使う Zhang の方法 [2] | §3・§4 |
+| ② カメラと頭 | $X = T_{C \to H}$ | 回転 $r_{ij}$（3）、平行移動 $t_i$（3） | 手眼校正 $AX = XB$ [5, 6] | §7 |
+| ③ 表示と目 | $G = Q\,E$ | $g_{ij}$（定数倍を除いて 11） | SPAAM [7]、Kato と Billinghurst [10] | §8 |
+| （校正ではない） | $H = T_{H \to W}$ | 回転 3、平行移動 3 | 頭の追跡で毎フレーム測る | §2 |
+
+カメラと目は同じ物を見ていても、見ている場所が数 cm 違います（図 1c）。
+カメラで見た物を表示に重ねるには、カメラへの道筋（$B$、$X$）を逆にたどって頭の座標の点を求め、目と表示への道筋（$E$、$Q$）で描きます。
+**どの段の値がずれても、重ねた物はずれて見えます。**
+
+![カメラと目](figures/camera_eye.ja.svg)
+
+*図 1c　ボードを見るカメラと自分の目（横から。解説の図 2c と同じ）。下はそれぞれに見える景色。カメラは目より上にあるので、カメラの画像ではボードが少し下に写る。*
 
 ### 1.2 ① レンズ：Zhang の方法（解説 §4）
 
 印刷した校正板（チェッカーボード、ChArUco ボード [9]）を、傾けたり視野の端に寄せたりしながら、十数枚以上写します。
-板の上の角の位置 $\mathbf{q}$ は分かっているので、図 1 の上の列で板の角を射影した画素と、写った画素の差が最小になるように、レンズの値と各回の板の姿勢 $B_i$ をまとめて求めます。
+板の上の角の位置 $\mathbf{q}$ は分かっているので、図 1b の道筋で板の角を射影した画素と、写った画素の差が最小になるように、レンズの値と各回の板の姿勢 $B_i$ をまとめて求めます。
 
 $$
 \min_{K,\,\mathbf{d},\,\{B_i\}} \sum_{i} \sum_{\mathbf{q}} \left\| \mathbf{u}_{i,\mathbf{q}} - \pi_{K,\mathbf{d}}\!\left(B_i\,\mathbf{q}\right) \right\|^2
@@ -67,7 +93,7 @@ $$
 
 ![手眼校正の座標変換](figures/handeye_scene.ja.svg)
 
-*図 2　手眼校正の座標変換（AuraCalib の解説の図 8a と同じ）。頭（とカメラ）を $i$ と $j$ の 2 か所に置いて、動かない板を見る。*
+*図 2　手眼校正の座標変換（AuraCalib の解説の図 8a と同じ）。頭（とカメラ）を $i$ と $j$ の 2 か所に置いて、壁の動かないボードを見る。矢印 1 本が変換 1 つ。*
 
 この方法には、次の弱点があります。
 
@@ -81,10 +107,10 @@ AuraCalib の ② は、この方法をそのまま使っています。
 
 画面に十字を 1 つ出し、利用者が頭を動かして、その十字を実物の決まった点に**目で**重ねます。
 重なったらボタンを押し、これを 20 回前後繰り返します。
-得られた「表示の画素」と「実物の 3 次元の点」の組から、図 1 の下の列（目ごとの 3×4 の投影行列）を求めます [7]。
+得られた「表示の画素」と「実物の 3 次元の点」の組から、図 1 の目と表示への道筋（目ごとの 3×4 の投影行列 $G = Q\,E$）を求めます [7, 10]。
 
 - 片目ずつ、何十回も頭を動かして合わせるので、疲れやすく、ばらつきも大きくなります [8]。
-- AURA では、下の列はシステムが受け持つので、アプリがこの段階を行う必要はありません。
+- AURA では、この道筋（$E$ と $Q$）はシステムが受け持つので、アプリがこの段階を行う必要はありません。
   ただし、システムの校正と本人の目のずれは残ります。
 
 ---
@@ -232,7 +258,7 @@ AuraCalib の ① と同じく、Zhang の方法 [2] と `calibrateCamera` で�
 
 ![焦点距離がずれると奥行きが伸びる](figures/focal.ja.svg)
 
-*図 4　焦点距離が長すぎると、カメラの答えは奥行きの方向にだけ伸びる。遠い点ほど大きくずれる。*
+*図 4　焦点距離を $(1+\varepsilon)$ 倍長く思い込むと、同じ画素・同じ大きさに写る点は、奥行き $z$ だけが $(1+\varepsilon)$ 倍の所になる（横から見た図）。*
 
 そこで §3 の位置合わせに、カメラの $z$ に掛ける倍率 $s \approx 1/(1 + \varepsilon)$ を加えます。
 
@@ -303,3 +329,5 @@ $$
 7. M. Tuceryan, N. Navab, "Single point active alignment method (SPAAM) for optical see-through HMD calibration for AR," in *Proc. IEEE and ACM International Symposium on Augmented Reality (ISAR 2000)*, pp. 149–158, 2000.
 8. J. Grubert, Y. Itoh, K. Moser, J. E. Swan II, "A survey of calibration methods for optical see-through head-mounted displays," *IEEE Trans. Visualization and Computer Graphics*, vol. 24, no. 9, pp. 2649–2662, 2018.
 9. S. Garrido-Jurado, R. Muñoz-Salinas, F. J. Madrid-Cuevas, M. J. Marín-Jiménez, "Automatic generation and detection of highly reliable fiducial markers under occlusion," *Pattern Recognition*, vol. 47, no. 6, pp. 2280–2292, 2014.
+10. H. Kato, M. Billinghurst, "Marker tracking and HMD calibration for a video-based augmented reality conferencing system," in *Proc. 2nd IEEE and ACM International Workshop on Augmented Reality (IWAR '99)*, pp. 85–94, 1999.
+11. ARToolKit Documentation, "ARToolKit Coordinate Systems," Human Interface Technology Laboratory, University of Washington: https://www.hitl.washington.edu/artoolkit/documentation/cs.htm
