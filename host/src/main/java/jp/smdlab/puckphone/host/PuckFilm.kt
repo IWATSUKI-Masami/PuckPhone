@@ -1,0 +1,54 @@
+package jp.smdlab.puckphone.host
+
+/**
+ * The ArUco markers on the film over the puck's trackpad face (tools/make_puck_film.py), in mm from
+ * the face's centre: x to the right, y down (with the film's "TOP" up), z into the puck.
+ * Markers are one module (a sixth of their size) apart, the tiling centred on the face.
+ */
+object PuckFilm {
+
+    /** The trackpad face, which the puck screen covers (the film's outline that fits it). */
+    const val FACE_WIDTH_MM = 58.0
+    const val FACE_HEIGHT_MM = 131.0
+    /** The back film's smallest outline (60 x 133 mm). */
+    const val BACK_WIDTH_MM = 60.0
+
+    /**
+     * columns x rows markers of [sizeMm], ids from [firstId], left to right and top to bottom, centred on a face
+     * [faceWidthMm] wide (the puck screen is scaled to it).
+     */
+    class Tiling(val columns: Int, val rows: Int, val sizeMm: Double, val firstId: Int, val faceWidthMm: Double) {
+        val gapMm = sizeMm / MODULES
+        val widthMm = columns * sizeMm + (columns - 1) * gapMm
+        val heightMm = rows * sizeMm + (rows - 1) * gapMm
+        val ids = firstId until firstId + columns * rows
+    }
+
+    /** The main film (2 x 5 of 21 mm) and the one with more, smaller markers (3 x 7 of 15 mm, the one tracked best). */
+    val MAIN = Tiling(columns = 2, rows = 5, sizeMm = 21.0, firstId = 24, faceWidthMm = FACE_WIDTH_MM)
+    val MANY = Tiling(columns = 3, rows = 7, sizeMm = 15.0, firstId = 50, faceWidthMm = FACE_WIDTH_MM)
+    /** The back film (2 x 4 of 24 mm): held toward the eyes, the screen lies on the back face instead. */
+    val BACK = Tiling(columns = 2, rows = 4, sizeMm = 24.0, firstId = 80, faceWidthMm = BACK_WIDTH_MM)
+    val TILINGS = listOf(MAIN, MANY, BACK)
+
+    /**
+     * The marker [id]'s four corners on the face, in ArUco's order (top left, top right, bottom right,
+     * bottom left), each as (x, y) mm, from the centre of the face it is on; null for an id on no film of the puck.
+     */
+    fun corners(id: Int): List<Pair<Double, Double>>? {
+        val tiling = tilingOf(id) ?: return null
+        val index = id - tiling.firstId
+        val row = index / tiling.columns
+        val column = index % tiling.columns
+        val left = -tiling.widthMm / 2 + column * (tiling.sizeMm + tiling.gapMm)
+        val top = -tiling.heightMm / 2 + row * (tiling.sizeMm + tiling.gapMm)
+        val s = tiling.sizeMm
+        return listOf(left to top, left + s to top, left + s to top + s, left to top + s)
+    }
+
+    /** The film the marker [id] is on, or null. */
+    fun tilingOf(id: Int): Tiling? = TILINGS.firstOrNull { id in it.ids }
+
+    /** 4 x 4 bits and a one-module black border. */
+    private const val MODULES = 6
+}

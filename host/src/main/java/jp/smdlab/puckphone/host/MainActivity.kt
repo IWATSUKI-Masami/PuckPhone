@@ -1,6 +1,7 @@
 package jp.smdlab.puckphone.host
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
@@ -11,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.xr.runtime.Session
 import androidx.xr.runtime.SessionCreateSuccess
@@ -67,6 +69,10 @@ class MainActivity : ComponentActivity() {
     /** When the space screen's fly-out from the puck started, or null when it is in place. */
     private var popOutStartNanos: Long? = null
     private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
+    /** The real puck, tracked by its film: the puck screen lies on it while it is seen. */
+    private val follower by lazy { PuckFollower(this, ::log) }
+    /** Whether the puck screen follows the real puck (the "Follow puck" button). */
+    private var following = true
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -84,15 +90,37 @@ class MainActivity : ComponentActivity() {
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         setContentView(buildControls())
         lifecycleScope.launch { startSession() }
+        val missing = FOLLOW_PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), FOLLOW_REQUEST)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != FOLLOW_REQUEST) return
+        permissions.zip(grantResults.toTypedArray()).filter { it.second != PackageManager.PERMISSION_GRANTED }
+            .forEach { log("許可されなかった：${it.first}（adb shell pm grant jp.smdlab.puckphone.host ${it.first}）") }
+        startFollowing()
+    }
+
+    /** Starts following the real puck, when on and everything it needs is there. */
+    private fun startFollowing() {
+        val s = session ?: return
+        // Only while in front: a start from a late session or a permission answer would keep the camera in the background
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (!following || follower.isRunning) return
+        if (FOLLOW_PERMISSIONS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) return
+        follower.start(s)
     }
 
     override fun onResume() {
         super.onResume()
         Choreographer.getInstance().postFrameCallback(frameCallback)
         tilt.start()
+        startFollowing()
     }
 
     override fun onPause() {
+        follower.stop()
         tilt.stop()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onPause()
@@ -150,6 +178,7 @@ class MainActivity : ComponentActivity() {
         }
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
         appLink.connect()
+        startFollowing()
     }
 
     /** The app chosen has a space screen of this size in px (null: none): show it in space, or hide the panel. */
@@ -190,6 +219,24 @@ class MainActivity : ComponentActivity() {
         sentOpeningDeg = Float.NaN // tell the new app
         placeCover()
         coverScreen.attachIfReady()
+    }
+
+    /**
+     * Lays the puck screen on the real puck, at the size of its face, while the camera sees the puck;
+     * false when it does not (the screen then stands beside the window).
+     */
+    private fun placeOnPuck(panel: PanelEntity): Boolean {
+        val s = session ?: return false
+        val onPuck = follower.latest() ?: return false
+        val q = onPuck.panelToWorld.quaternion()
+        val t = onPuck.panelToWorld.translation
+        val inPerception = Pose(Vector3(t[0].toFloat(), t[1].toFloat(), t[2].toFloat()),
+            Quaternion(q[0].toFloat(), q[1].toFloat(), q[2].toFloat(), q[3].toFloat()))
+        panel.setPose(s.scene.perceptionSpace.transformPoseTo(inPerception, s.scene.activitySpace))
+        // AURA sizes a panel by its pixels (about 2550 px/m): scaled down to the face's width
+        val shown = panel.size.width
+        if (shown > 0f) panel.setScale(onPuck.faceWidthM / shown)
+        return true
     }
 
     /** Opens or closes the cover toward the dial's stop, and tells the app how far it is open. */
@@ -249,6 +296,8 @@ class MainActivity : ComponentActivity() {
     /** Test 2: move the panel a little every frame (later: follow the tracked puck). */
     private fun placePhonePanel(frameTimeNanos: Long) {
         val panel = phonePanel ?: return
+        if (following && placeOnPuck(panel)) return
+        if (panel.getScale() != 1f) panel.setScale(1f)
         val t = (frameTimeNanos - startNanos) / 1e9f
         val dx = if (swaying) SWAY_M * sin(t) else 0f
         // With a folio cover, held turned so the eyes look into the open book
@@ -371,6 +420,11 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Next app") { phone.resetPointer(); appLink.switchToNext() })
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
+            addView(button("Follow puck") {
+                following = !following
+                if (following) startFollowing() else follower.stop()
+                log("follow puck: $following")
+            })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -396,6 +450,8 @@ class MainActivity : ComponentActivity() {
         const val TAG = "PuckPhone"
         private const val MAX_LOG_LINES = 30
         private const val POSE_LOG_DELAY_MS = 3000L
+        private val FOLLOW_PERMISSIONS = listOf(android.Manifest.permission.CAMERA, "android.permission.HEAD_TRACKING")
+        private const val FOLLOW_REQUEST = 1
         /** Between the main window and the puck screen beside it. */
         private const val BESIDE_GAP_M = 0.05f
 
