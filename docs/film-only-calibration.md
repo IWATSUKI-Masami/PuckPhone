@@ -38,13 +38,14 @@ $$
 
 $$
 s \begin{bmatrix} u \\ v \\ 1 \end{bmatrix}
-= \underbrace{\begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix}}_{K\ (\text{①})}
+= \underbrace{\begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix}}_{K\ (1)}
 \begin{bmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \\ 0 & 0 & 1 & 0 \end{bmatrix}
-\underbrace{\begin{bmatrix} r_{11} & r_{12} & r_{13} & t_1 \\ r_{21} & r_{22} & r_{23} & t_2 \\ r_{31} & r_{32} & r_{33} & t_3 \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{X^{-1}\ (\text{②})}
-\underbrace{\begin{bmatrix} h_{11} & h_{12} & h_{13} & h_{14} \\ h_{21} & h_{22} & h_{23} & h_{24} \\ h_{31} & h_{32} & h_{33} & h_{34} \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{H^{-1}\ (\text{追跡})}
+\underbrace{\begin{bmatrix} r_{11} & r_{12} & r_{13} & t_1 \\ r_{21} & r_{22} & r_{23} & t_2 \\ r_{31} & r_{32} & r_{33} & t_3 \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{X^{-1}\ (2)}
+\underbrace{\begin{bmatrix} h_{11} & h_{12} & h_{13} & h_{14} \\ h_{21} & h_{22} & h_{23} & h_{24} \\ h_{31} & h_{32} & h_{33} & h_{34} \\ 0 & 0 & 0 & 1 \end{bmatrix}}_{H^{-1}\ (\text{tracking})}
 \begin{bmatrix} X \\ Y \\ Z \\ 1 \end{bmatrix}
 $$
 
+上の式の (1) は ①、(2) は ② の校正で求める値、tracking は頭の追跡で毎フレーム測る値です。
 実際のレンズでは、$Z_C$ での割り算と $K$ の間に歪み $\mathbf{d} = (k_1, k_2, p_1, p_2, k_3)$ が入ります（図 1b）。
 表示も同じ形で、目への変換 $E$ と表示への投影 $Q$ をまとめた 3×4 行列 $G = Q\,E$ で、$w\,(x_s, y_s, 1)^\top = G\,H^{-1}(X, Y, Z, 1)^\top$ と書けます [7, 10]。
 
