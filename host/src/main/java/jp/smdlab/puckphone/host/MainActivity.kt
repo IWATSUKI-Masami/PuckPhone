@@ -182,8 +182,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         val (w, h) = size
-        panel.size = FloatSize2d(w / PHONE_PX_PER_M, h / PHONE_PX_PER_M)
+        // At the puck screen's scale as the system shows it, so the open book's two pages match
+        val metresPerPx = (phonePanel?.size?.width ?: PHONE_WIDTH_M) / PHONE_WIDTH_PX
+        panel.size = FloatSize2d(w * metresPerPx, h * metresPerPx)
         panel.sizeInPixels = IntSize2d(w, h)
+        log("cover: ${w}x$h px, %.2f x %.2f m".format(panel.size.width, panel.size.height))
         sentOpeningDeg = Float.NaN // tell the new app
         placeCover()
         coverScreen.attachIfReady()
@@ -199,9 +202,12 @@ class MainActivity : ComponentActivity() {
     private fun placeCover() {
         val opening = fold.openingDeg
         val panel = coverPanel
-        val size = coverSize
-        if (panel != null && size != null) {
-            val pose = Folio.coverPose(opening, PHONE_WIDTH_M, size.first / PHONE_PX_PER_M, HINGE_GAP_M)
+        val phone = phonePanel
+        if (panel != null && phone != null && coverSize != null) {
+            // The panels' real widths: the system may show them larger than asked, and the hinge must stay on the edge
+            val puckWidth = phone.size.width
+            val gap = HINGE_GAP_M * puckWidth / PHONE_WIDTH_M
+            val pose = Folio.coverPose(opening, puckWidth, panel.size.width, gap)
             val q = pose.rotation()
             panel.setPose(Pose(Vector3(pose.x, 0f, pose.z), Quaternion(q[0], q[1], q[2], q[3])))
             panel.setEnabled(opening >= Folio.SHOWN_FROM_DEG)
@@ -398,7 +404,6 @@ class MainActivity : ComponentActivity() {
         const val PHONE_HEIGHT_PX = 1220
         private const val PHONE_WIDTH_M = 0.116f
         private const val PHONE_HEIGHT_M = 0.262f
-        private const val PHONE_PX_PER_M = PHONE_WIDTH_PX / PHONE_WIDTH_M
         // The main window stands at the activity space's origin, so the panels stand around it, not behind it:
         // the puck screen to its lower left and nearer the eyes, the space screen above it.
         private val PHONE_HOME = Vector3(-0.45f, -0.12f, 0.25f)
