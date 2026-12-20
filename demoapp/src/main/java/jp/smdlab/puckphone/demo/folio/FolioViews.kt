@@ -215,7 +215,8 @@ object Turn {
         if (posture == Posture.CLOSED || width <= 0f || height <= 0f) return 0
         val dx = upX - downX
         val dy = upY - downY
-        if (abs(dx) > SWIPE * width && abs(dx) > abs(dy)) return if (dx < 0) 1 else -1
+        // A slide to the right is on, to the left back: what felt right on AURA (device test 2026-12-20)
+        if (abs(dx) > SWIPE * width && abs(dx) > abs(dy)) return if (dx > 0) 1 else -1
         if (abs(dx) > TAP * width || abs(dy) > TAP * width) return 0
         return if (posture == Posture.STAND) {
             // Two buttons, one above the other, under the caption

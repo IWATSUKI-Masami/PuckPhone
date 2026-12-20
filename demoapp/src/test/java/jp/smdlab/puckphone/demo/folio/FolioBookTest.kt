@@ -58,9 +58,9 @@ class FolioBookTest {
         assertEquals(-1, Turn.of(300f, 300f, 300f, 300f, w, h, Posture.STAND))
         assertEquals(1, Turn.of(300f, 1000f, 300f, 1000f, w, h, Posture.STAND))
         assertEquals(0, Turn.of(300f, 60f, 300f, 60f, w, h, Posture.STAND))
-        // a swipe to the left turns on, to the right back; a slow drag is neither
-        assertEquals(1, Turn.of(450f, 600f, 200f, 620f, w, h, Posture.OPEN))
-        assertEquals(-1, Turn.of(150f, 600f, 400f, 590f, w, h, Posture.STAND))
+        // a swipe to the right turns on, to the left back; a slow drag is neither
+        assertEquals(-1, Turn.of(450f, 600f, 200f, 620f, w, h, Posture.OPEN))
+        assertEquals(1, Turn.of(150f, 600f, 400f, 590f, w, h, Posture.STAND))
         assertEquals(0, Turn.of(300f, 300f, 300f, 700f, w, h, Posture.OPEN))
         // closed: nothing
         assertEquals(0, Turn.of(550f, 600f, 550f, 600f, w, h, Posture.CLOSED))

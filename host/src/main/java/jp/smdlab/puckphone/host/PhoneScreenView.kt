@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -33,6 +34,14 @@ class PhoneScreenView(
     private var loggedEvents = 0
     private var loggedPointer = 0
     private var pressing = false
+    private var swipe: Swipe? = null
+    /**
+     * The puck screen's cursor (the yellow dot) is the system pointer moved by this much: two-finger swipes move the
+     * cursor but not the pointer, and the cursor keeps where they left it. Back to 0 when the pointer leaves the screen.
+     */
+    private var offsetX = 0f
+    private var offsetY = 0f
+    private var loggedScrolls = 0
 
     init {
         setBackgroundColor(Color.argb(255, 40, 40, 48))
@@ -50,15 +59,20 @@ class PhoneScreenView(
 
     /**
      * The system pointer (or a hand) pressing on the panel, in this view's pixels. A mouse-like press counts only
-     * with its primary button; it goes to the app as one finger on a touchscreen.
+     * with its primary button; it goes to the app as one finger on a touchscreen, at the cursor.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) pressing = isPrimaryPress(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
+            pressing = isPrimaryPress(event)
+        }
         if (!pressing) return true
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) pressing = false
-        fingers.show(event, 1f, 1f)
         val forwarded = asFinger(event)
+        logPress("click", event.actionMasked, forwarded.x, forwarded.y)
+        val lifting = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        fingers.showAt(forwarded.x, forwarded.y, pressed = !lifting)
         appLink.sendTouch(forwarded)
         forwarded.recycle()
         return true
@@ -67,28 +81,128 @@ class PhoneScreenView(
     private fun isPrimaryPress(event: MotionEvent): Boolean =
         event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE || event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)
 
-    /** The first pointer of [event] as a finger on a touchscreen, without the mouse's buttons. */
+    /** The first pointer of [event] as a finger on a touchscreen at the cursor, without the mouse's buttons. */
     private fun asFinger(event: MotionEvent): MotionEvent {
+        val coords = MotionEvent.PointerCoords().also { event.getPointerCoords(0, it) }
+        coords.x = cursorX(coords.x)
+        coords.y = cursorY(coords.y)
+        return finger(event.downTime, event.eventTime, event.actionMasked, coords, event.metaState)
+    }
+
+    private fun cursorX(pointerX: Float) = (pointerX + offsetX).coerceIn(0f, widthPx - 1f)
+    private fun cursorY(pointerY: Float) = (pointerY + offsetY).coerceIn(0f, heightPx - 1f)
+
+    private fun finger(downTime: Long, eventTime: Long, action: Int, coords: MotionEvent.PointerCoords, metaState: Int = 0): MotionEvent {
         val properties = MotionEvent.PointerProperties().apply {
             id = 0
             toolType = MotionEvent.TOOL_TYPE_FINGER
         }
-        val coords = MotionEvent.PointerCoords().also { event.getPointerCoords(0, it) }
         return MotionEvent.obtain(
-            event.downTime, event.eventTime, event.actionMasked, 1, arrayOf(properties), arrayOf(coords),
-            event.metaState, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            downTime, eventTime, action, 1, arrayOf(properties), arrayOf(coords),
+            metaState, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
     }
 
-    /** The pointer moving over the panel without pressing: only shown, so the user sees where a press would land. */
+    /**
+     * Two fingers sliding on the pad come from AURA as scrolls (no press, the pointer stays): they become one finger
+     * dragging from the cursor, so the app sees a swipe. The finger lifts when the scrolls stop for a moment, and the
+     * cursor stays where it lifted.
+     */
+    private fun onScroll(event: MotionEvent) {
+        if (pressing) return
+        val now = SystemClock.uptimeMillis()
+        val h = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+        val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (loggedScrolls < LOG_SCROLLS) {
+            loggedScrolls++
+            log("scroll h=%.2f v=%.2f at %d,%d".format(h, v, event.x.toInt(), event.y.toInt()))
+        }
+        val swipe = this.swipe ?: Swipe(now, event.x, event.y, cursorX(event.x), cursorY(event.y)).also {
+            this.swipe = it
+            send(it, MotionEvent.ACTION_DOWN, now)
+        }
+        // The finger on the screen follows the fingers on the pad (checked on AURA for h: h > 0 is the fingers going left)
+        swipe.x = (swipe.x - h * SCROLL_PX).coerceIn(0f, widthPx - 1f)
+        swipe.y = (swipe.y + v * SCROLL_PX).coerceIn(0f, heightPx - 1f)
+        send(swipe, MotionEvent.ACTION_MOVE, now)
+        offsetX = swipe.x - swipe.pointerX
+        offsetY = swipe.y - swipe.pointerY
+        removeCallbacks(liftSwipe)
+        postDelayed(liftSwipe, SWIPE_LIFT_MS)
+    }
+
+    private val liftSwipe = Runnable { endSwipe() }
+
+    /** Lifts the swipe's finger (if one is down); the cursor stays where it lifted. */
+    private fun endSwipe() {
+        removeCallbacks(liftSwipe)
+        val ending = swipe ?: return
+        swipe = null
+        send(ending, MotionEvent.ACTION_UP, SystemClock.uptimeMillis())
+    }
+
+    /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
+    fun resetPointer() {
+        endSwipe()
+        pressing = false
+        offsetX = 0f
+        offsetY = 0f
+        fingers.showAt(null, null)
+    }
+
+    /** The pointer over the panel: the cursor moves with it, keeping its offset. */
+    private fun onHover(x: Float, y: Float) {
+        if (swipe == null && !pressing) fingers.showAt(cursorX(x), cursorY(y))
+    }
+
+    /** Leaving through an edge ends the offset; a click also makes the pointer "leave" (inside), which keeps it. */
+    private fun onHoverExit(x: Float, y: Float) {
+        if (swipe != null) return
+        val atEdge = x <= EDGE_PX || y <= EDGE_PX || x >= widthPx - 1 - EDGE_PX || y >= heightPx - 1 - EDGE_PX
+        if (!atEdge || pressing) return
+        offsetX = 0f
+        offsetY = 0f
+        fingers.showAt(null, null)
+    }
+
+    private fun send(swipe: Swipe, action: Int, time: Long) {
+        val coords = MotionEvent.PointerCoords().apply {
+            x = swipe.x
+            y = swipe.y
+            pressure = 1f
+            size = 1f
+        }
+        logPress("swipe", action, swipe.x, swipe.y)
+        val event = finger(swipe.downTime, time, action, coords)
+        appLink.sendTouch(event)
+        event.recycle()
+        fingers.showAt(swipe.x, swipe.y, pressed = action != MotionEvent.ACTION_UP)
+    }
+
+    /** One swipe: the pointer stays at pointerX/Y while the finger at x/y moves. */
+    private class Swipe(val downTime: Long, val pointerX: Float, val pointerY: Float, var x: Float, var y: Float)
+
+    override fun onDetachedFromWindow() {
+        resetPointer()
+        super.onDetachedFromWindow()
+    }
+
+    /** The pointer over the panel without pressing: the cursor is shown, and two-finger slides swipe. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         logPointer("hover", event)
         when (event.actionMasked) {
-            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> fingers.showAt(event.x, event.y)
-            MotionEvent.ACTION_HOVER_EXIT -> fingers.showAt(null, null)
-            else -> return super.dispatchGenericMotionEvent(event) // scrolls and the rest stay with the system
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> onHover(event.x, event.y)
+            MotionEvent.ACTION_HOVER_EXIT -> onHoverExit(event.x, event.y)
+            MotionEvent.ACTION_SCROLL -> onScroll(event)
+            else -> return super.dispatchGenericMotionEvent(event) // the rest stay with the system
         }
         return true
+    }
+
+    /** Every finger put down or lifted for the app, to match with what the app did. */
+    private fun logPress(kind: String, action: Int, x: Float, y: Float) {
+        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return
+        log("to app: $kind ${MotionEvent.actionToString(action)} at ${x.toInt()},${y.toInt()}")
     }
 
     private fun logPointer(kind: String, event: MotionEvent) {
@@ -137,10 +251,14 @@ class PhoneScreenView(
     }
 
     private class FingerOverlay(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(160, 255, 200, 0) }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(200, 255, 200, 0)
+            strokeWidth = RING_PX
+        }
         private var points: List<Pair<Float, Float>> = emptyList()
 
         fun show(event: MotionEvent, sx: Float, sy: Float) {
+            paint.style = Paint.Style.FILL
             val lifting = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
             points = if (lifting) emptyList() else (0 until event.pointerCount).map { i ->
                 event.getX(i) * sx to event.getY(i) * sy
@@ -148,8 +266,10 @@ class PhoneScreenView(
             invalidate()
         }
 
-        fun showAt(x: Float?, y: Float?) {
+        /** One dot at x, y (none if null): full while pressing, a ring while only pointing. */
+        fun showAt(x: Float?, y: Float?, pressed: Boolean = false) {
             points = if (x == null || y == null) emptyList() else listOf(x to y)
+            paint.style = if (pressed) Paint.Style.FILL else Paint.Style.STROKE
             invalidate()
         }
 
@@ -159,6 +279,7 @@ class PhoneScreenView(
 
         private companion object {
             const val RADIUS = 36f
+            const val RING_PX = 8f
         }
     }
 
@@ -166,6 +287,13 @@ class PhoneScreenView(
         const val LOG_EVENTS = 12
         /** Pointer events are many (hover, scroll): only the first ones are logged, to see what AURA sends. */
         const val LOG_POINTER_EVENTS = 60
+        /** Finger travel on the puck screen for one scroll step from AURA (to be tuned on the device). */
+        const val SCROLL_PX = 40f
+        const val LOG_SCROLLS = 40
+        /** The pointer leaving within this of the screen's edge has left it (a click "leaves" from inside). */
+        const val EDGE_PX = 4f
+        /** No scroll for this long: the finger has left the pad. */
+        const val SWIPE_LIFT_MS = 120L
         const val DEFAULT_PAD_X = 1440f
         const val DEFAULT_PAD_Y = 2880f
     }

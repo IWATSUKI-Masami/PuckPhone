@@ -369,7 +369,7 @@ class MainActivity : ComponentActivity() {
         }
         val appButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(button("Next app") { appLink.switchToNext() })
+            addView(button("Next app") { phone.resetPointer(); appLink.switchToNext() })
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
         }
         return LinearLayout(this).apply {
