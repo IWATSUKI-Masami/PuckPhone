@@ -10,7 +10,7 @@ import android.view.TextureView
 import android.widget.FrameLayout
 import android.widget.TextView
 
-/** The video, large, on the panel in space; letterboxed to keep its shape. */
+/** The video, large, on the panel in space; letterboxed to keep its shape, clear around it (no black window). */
 class VideoSpaceView(context: Context, private val app: VideoApp) : FrameLayout(context) {
 
     private val texture = TextureView(context)
@@ -22,7 +22,8 @@ class VideoSpaceView(context: Context, private val app: VideoApp) : FrameLayout(
     private var surface: Surface? = null
 
     init {
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(Color.TRANSPARENT)
+        texture.isOpaque = false
         addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(message, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {

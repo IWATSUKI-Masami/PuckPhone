@@ -59,7 +59,7 @@ abstract class FolioScreen(context: Context, protected val book: FolioBook) : Vi
 
     final override fun onDraw(canvas: Canvas) {
         if (book.posture == Posture.CLOSED) {
-            canvas.drawColor(Color.BLACK)
+            canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
             return
         }
         canvas.drawColor(Look.paper)

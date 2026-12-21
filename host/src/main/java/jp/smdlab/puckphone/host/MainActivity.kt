@@ -59,6 +59,13 @@ class MainActivity : ComponentActivity() {
     private var coverSize: Pair<Int, Int>? = null
     private val fold = Folio.Dial()
     private var lastFoldNanos = 0L
+    private var callJob: kotlinx.coroutines.Job? = null
+    /** The space screen stands just above the tracked puck (else at [spaceHome], where "Space here" put it). */
+    private var spaceOnPuck = true
+    /** The space screen's scale where it stands: small over the puck, its own size elsewhere. */
+    private var spaceScale = 1f
+    /** Over the puck: the screen's turn about y, which follows the head's only past a dead band. */
+    private var spaceTurnDeg = 0f
     /** The last tracking frame looked at for the cover (uptime), so each frame counts once. */
     private var lastCoverSeenMs = 0L
     private var sentOpeningDeg = Float.NaN
@@ -67,7 +74,8 @@ class MainActivity : ComponentActivity() {
     private var swaying = false
     /** Where the puck screen and the space screen stand; the user can move both by grabbing them. */
     private var phoneHome = PHONE_HOME
-    private var spaceHome = SPACE_HOME
+    /** Where the space screen stands: over the puck ([placeSpaceOnPuck]), moved by hand, or called to the eyes ([callSpaceToEyes]). */
+    private var spaceHome = Pose(SPACE_HOME)
     private val startNanos = System.nanoTime()
     private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen) }
     private var stage: ModelStage? = null
@@ -99,6 +107,7 @@ class MainActivity : ComponentActivity() {
             fingerAlign.onFrame()
             placePhonePanel(frameTimeNanos)
             pointFingerCursor()
+            placeSpaceOnPuck()
             flySpacePanel(frameTimeNanos)
             foldCover(frameTimeNanos)
             Choreographer.getInstance().postFrameCallback(this)
@@ -204,7 +213,7 @@ class MainActivity : ComponentActivity() {
             view = spaceScreen,
             pixelDimensions = IntSize2d(SPACE_DEFAULT_PX.first, SPACE_DEFAULT_PX.second),
             name = "space",
-            pose = Pose(spaceHome),
+            pose = spaceHome,
             parent = s.scene.activitySpace,
         ).also { it.setEnabled(false) }
         // The folio cover hangs from the puck screen, so it follows it
@@ -223,7 +232,7 @@ class MainActivity : ComponentActivity() {
             placeBesideMainWindow(s) // again: the system scales the main window up only after it is shown
             logPoses(s)
         }
-        stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
+        stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, ::spaceModelBase, ::log)
         puckScene = PuckScene(s, lifecycleScope, checkNotNull(phonePanel), PHONE_WIDTH_PX, PHONE_HEIGHT_PX, ::log)
         appLink.connect()
         startFollowing()
@@ -236,8 +245,8 @@ class MainActivity : ComponentActivity() {
         puckScene?.clear()
         popOutStartNanos = null
         val panel = spacePanel ?: return log("space: no panel yet")
-        panel.setPose(Pose(spaceHome))
-        panel.setScale(1f)
+        panel.setPose(spaceHome)
+        panel.setScale(spaceScale)
         if (size == null) {
             panel.setEnabled(false)
             return
@@ -246,6 +255,11 @@ class MainActivity : ComponentActivity() {
         // Metres first, then pixels: setting the size may choose the pixels again, and too few crop the app's screen
         panel.size = FloatSize2d(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M)
         panel.sizeInPixels = IntSize2d(w, h)
+        // Over the puck the screen is shown at the width there, whatever its pixels (the puck not seen yet: there too)
+        if (spaceOnPuck) {
+            spaceScale = SpaceHome.ON_PUCK_WIDTH_M / panel.size.width.coerceAtLeast(MIN_PANEL_M)
+            panel.setScale(spaceScale)
+        }
         panel.setEnabled(true)
         log("space: ${w}x$h px, %.2f x %.2f m".format(w / SPACE_PX_PER_M, h / SPACE_PX_PER_M))
         spaceScreen.attachIfReady()
@@ -382,6 +396,72 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Where a model of [sizeM] shown in space stands (its base): over the puck, on the space screen's bottom edge (so
+     * it rises from just above the puck, not into the hand); elsewhere centred on the screen. Read when it is shown.
+     */
+    private fun spaceModelBase(sizeM: Float): Pose {
+        val panel = spacePanel
+        val drop = if (spaceOnPuck && panel != null) panel.size.height * spaceScale / 2f else sizeM / 2f
+        return Pose(spaceHome.translation - spaceHome.rotation * Vector3(0f, drop, 0f), spaceHome.rotation)
+    }
+
+    /**
+     * After [CALL_DELAY_MS] (to look away from this window, where the button is, to where the screen should be), the
+     * space screen moves before the eyes, facing them. It stays there for every app, and the next model shown in space
+     * stands there.
+     */
+    private fun callSpaceToEyes() {
+        callJob?.cancel()
+        log("space: %.0f 秒後に目線の前へ".format(CALL_DELAY_MS / 1000f))
+        callJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(CALL_DELAY_MS)
+            val s = session ?: return@launch log("space: no session yet")
+            val head = follower.headNow() ?: return@launch log("space: 頭の位置が取れていない")
+            val pose = s.activityPoseOf(head)
+            val forward = pose.rotation * Vector3(0f, 0f, -1f)
+            val t = pose.translation
+            val place = SpaceHome.inFrontOf(t.x, t.y, t.z, forward.x, forward.y, forward.z) ?: return@launch log("space: 向きが取れない")
+            spaceHome = Pose(Vector3(place.x, place.y, place.z), Quaternion.fromAxisAngle(Vector3(0f, 1f, 0f), place.turnDeg))
+            spaceOnPuck = false
+            spaceScale = 1f
+            popOutStartNanos = null
+            spacePanel?.setPose(spaceHome)
+            spacePanel?.setScale(spaceScale)
+            log("space: 目線の前へ（%.2f %.2f %.2f、向き %.0f°）".format(place.x, place.y, place.z, place.turnDeg))
+        }
+    }
+
+    /**
+     * While the puck is tracked, the space screen stands just above it, small, facing the head, and follows it
+     * smoothly ([SPACE_FOLLOW_PART] of the way each frame, against the tracking's shake); unseen, it stays.
+     */
+    private fun placeSpaceOnPuck() {
+        val panel = spacePanel ?: return
+        if (!spaceOnPuck || !following || !panel.isEnabled()) return
+        val s = session ?: return
+        val onPuck = follower.latest() ?: return
+        val puck = s.activityPoseOf(onPuck.panelToWorld).translation
+        val head = s.activityPoseOf(onPuck.headToWorld).translation
+        val width = panel.size.width
+        if (!(width > 0f)) return
+        spaceScale = SpaceHome.ON_PUCK_WIDTH_M / width
+        val place = SpaceHome.abovePuck(puck.x, puck.y, puck.z, head.x, head.z, panel.size.height * spaceScale) ?: return
+        val target = Vector3(place.x, place.y, place.z)
+        val now = spaceHome.translation
+        val off = (target - now).length
+        // Far off (just shown, or the puck came back elsewhere): straight there
+        val moved = if (!off.isFinite() || off > SPACE_JUMP_M) target else now + (target - now) * SPACE_FOLLOW_PART
+        // The head's small moves do not turn the screen: only a turn past the dead band
+        val turnOff = abs(((place.turnDeg - spaceTurnDeg + 540f) % 360f) - 180f)
+        if (turnOff > SPACE_TURN_DEAD_DEG || off > SPACE_JUMP_M) spaceTurnDeg = place.turnDeg
+        val still = (moved - now).length < SPACE_STILL_M && spaceHome.rotation == turnQuaternion(spaceTurnDeg)
+        spaceHome = Pose(moved, turnQuaternion(spaceTurnDeg))
+        if (popOutStartNanos != null || still) return // the fly-out goes there; or nothing to move
+        panel.setPose(spaceHome)
+        if (panel.getScale() != spaceScale) panel.setScale(spaceScale)
+    }
+
     /** The space screen flies out of the puck screen to its place, growing as it goes. */
     private fun popOut() {
         val panel = spacePanel ?: return
@@ -392,11 +472,11 @@ class MainActivity : ComponentActivity() {
     private fun flySpacePanel(frameTimeNanos: Long) {
         val start = popOutStartNanos ?: return
         val panel = spacePanel ?: return
-        val from = phonePanel?.getPose()?.translation ?: spaceHome
+        val from = phonePanel?.getPose()?.translation ?: spaceHome.translation
         val t = ((frameTimeNanos - start) / 1e9f / POP_OUT_SECONDS).coerceIn(0f, 1f)
         val eased = 1f - (1f - t) * (1f - t) * (1f - t) // fast out of the puck, settling into place
-        panel.setPose(Pose(from + (spaceHome - from) * eased))
-        panel.setScale(POP_OUT_START_SCALE + (1f - POP_OUT_START_SCALE) * eased)
+        panel.setPose(Pose(from + (spaceHome.translation - from) * eased, spaceHome.rotation))
+        panel.setScale(spaceScale * (POP_OUT_START_SCALE + (1f - POP_OUT_START_SCALE) * eased))
         if (t >= 1f) popOutStartNanos = null
     }
 
@@ -421,7 +501,7 @@ class MainActivity : ComponentActivity() {
         log("main window movable: ${main.addComponent(MovableComponent.createSystemMovable(s))}")
         // Not the puck screen: a press on it is a touch for the app, and it will follow the tracked puck
         spacePanel?.let { panel ->
-            panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { spaceHome = it; panel.setPose(Pose(it)) }))
+            panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { spaceOnPuck = false; spaceHome = upright(it); panel.setPose(spaceHome) }))
         }
     }
 
@@ -455,12 +535,22 @@ class MainActivity : ComponentActivity() {
         }.onFailure { log("pose: ${it.message}") }
     }
 
-    private fun homeMover(moveTo: (Vector3) -> Unit) = object : EntityMoveListener {
+    private fun turnQuaternion(deg: Float) = Quaternion.fromAxisAngle(Vector3(0f, 1f, 0f), deg)
+
+    /** [pose] turned about y only, as its +z points (the screen kept upright, and models in front of it stand up). */
+    private fun upright(pose: Pose): Pose {
+        val facing = pose.rotation * Vector3(0f, 0f, 1f)
+        val turn = if (facing.x * facing.x + facing.z * facing.z < 1e-6f) 0f
+            else Math.toDegrees(kotlin.math.atan2(facing.x, facing.z).toDouble()).toFloat()
+        return Pose(pose.translation, Quaternion.fromAxisAngle(Vector3(0f, 1f, 0f), turn))
+    }
+
+    private fun homeMover(moveTo: (Pose) -> Unit) = object : EntityMoveListener {
         override fun onMoveUpdate(entity: Entity, currentInputRay: Ray, currentPose: Pose, currentScale: Float) =
-            moveTo(currentPose.translation)
+            moveTo(currentPose)
 
         override fun onMoveEnd(entity: Entity, finalInputRay: Ray, finalPose: Pose, finalScale: Float, updatedParent: Entity?) {
-            moveTo(finalPose.translation)
+            moveTo(finalPose)
             log("moved ${entity.javaClass.simpleName} to %.2f %.2f %.2f".format(finalPose.translation.x, finalPose.translation.y, finalPose.translation.z))
         }
     }
@@ -536,6 +626,8 @@ class MainActivity : ComponentActivity() {
         val appButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Next app") { phone.resetPointer(); appLink.switchToNext() })
+            addView(button("Space here") { callSpaceToEyes() })
+            addView(button("Space on puck") { spaceOnPuck = true; log("space: パックの上へ") })
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
             addView(button("Follow puck") {
                 following = !following
@@ -650,6 +742,16 @@ class MainActivity : ComponentActivity() {
         // The space screen: above the main window, a little to the right of the puck screen
         private val SPACE_HOME = Vector3(0.1f, 0.5f, -0.1f)
         private val SPACE_DEFAULT_PX = 1280 to 720
+        /** Time to turn from this window to where the space screen should go. */
+        private const val CALL_DELAY_MS = 2000L
+        /** Over the puck, the space screen moves this part of the way to its place each frame. */
+        private const val SPACE_FOLLOW_PART = 0.25f
+        /** Further than this from its place, it goes there at once. */
+        private const val SPACE_JUMP_M = 0.3f
+        /** Over the puck: closer than this to its place, the screen is not moved (no call each frame). */
+        private const val SPACE_STILL_M = 0.0005f
+        private const val SPACE_TURN_DEAD_DEG = 4f
+        private const val MIN_PANEL_M = 0.01f
         /** 1280 px wide is 0.8 m, about 40° at 1.1 m: inside AURA's field of view. */
         private const val SPACE_PX_PER_M = 1600f
         private const val POP_OUT_SECONDS = 0.6f

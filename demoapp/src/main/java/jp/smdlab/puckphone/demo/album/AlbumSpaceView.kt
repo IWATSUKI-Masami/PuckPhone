@@ -8,15 +8,15 @@ import android.graphics.RectF
 import android.view.View
 
 /**
- * The photo flicked out of the puck, large in space. Black around it, which AURA's see-through
- * glasses show as nothing: the photo floats on its own.
+ * The photo flicked out of the puck, large in space. Clear around it (and all clear with no photo out): the photo
+ * floats on its own, in the glasses and in a recording of them alike (where black would show as a black window).
  */
 class AlbumSpaceView(context: Context, private val app: AlbumApp) : View(context) {
 
     private val image = Paint(Paint.FILTER_BITMAP_FLAG)
 
     init {
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(Color.TRANSPARENT)
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -21,7 +21,8 @@ class ModelStage(
     private val scope: CoroutineScope,
     private val puckScreen: Entity,
     private val space: Entity,
-    private val spacePlace: Vector3,
+    /** Where a model of the given size stands in space (its base), read when it is placed. */
+    private val spaceBase: (Float) -> Pose,
     private val log: (String) -> Unit,
 ) {
     private val models = mutableMapOf<String, GltfModel>()
@@ -77,7 +78,7 @@ class ModelStage(
         models.clear()
     }
 
-    /** Scales the model so its largest side is [sizeM], its base on the puck's screen or below the space place. */
+    /** Scales the model so its largest side is [sizeM], its base on the puck's screen or at the space base. */
     private fun place(e: GltfModelEntity, where: Int, sizeM: Float) {
         val box = e.getGltfModelBoundingBox()
         val half = box.halfExtents
@@ -93,7 +94,8 @@ class ModelStage(
             e.setPose(Pose(upOutOfScreen * Vector3(-base.x, -base.y, -base.z) + Vector3(0f, 0f, LIFT_M), upOutOfScreen))
         } else {
             e.parent = space
-            e.setPose(Pose(spacePlace - base - Vector3(0f, sizeM / 2f, 0f)))
+            val at = spaceBase(sizeM)
+            e.setPose(Pose(at.translation - at.rotation * base, at.rotation))
         }
     }
 
