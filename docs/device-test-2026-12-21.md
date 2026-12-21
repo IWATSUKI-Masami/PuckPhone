@@ -59,7 +59,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 
 - `adb devices` に同じパックが 2 行（`192.168.11.9:5555` と `adb-…._adb-tls-connect._tcp`）出て「more than one device」になるときは、
   `& $adb disconnect 192.168.11.9:5555` で 1 行にする
-- いまの校正値を控えておく（3 で消す前に。12-20 の値と比べるため）：
+- いまの校正値が残っているかを見る（12-20 の値は PC の `ProjectAura\calib-2026-12-20\` に保存済み。3-1 で消す前にもう一度保存する）：
 
 ```powershell
 & $adb shell content query --uri content://jp.smdlab.auracalib.lens/camera --projection rms_px:fx:fy
@@ -87,7 +87,19 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 12-20 の値は使わず、レンズ → 目の位置合わせ の順に測り直す。目の位置合わせはレンズの値を使うので、順番を変えない。
 4-10 の「指で合わせる」も、この新しい値から始める。
 
-### 3-1. 前の値を消す（3 分）
+### 3-1. 前の値を保存してから消す（3 分）
+
+12-20 の値は比べるために取っておく。PC の `ProjectAura\calib-2026-12-20\` に保存済み（2026-12-21 朝、値の一覧は `README.md`）。
+念のため、消す直前にもう一度取り出す（上書きしても中身は同じはず）。
+
+```powershell
+cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+& $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/lens.json calib-2026-12-20\
+& $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/camera_to_head.json calib-2026-12-20\
+& $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/history calib-2026-12-20\
+```
+
+そのあとで消す。
 
 ```powershell
 & $adb shell am force-stop jp.smdlab.auracalib
@@ -98,7 +110,8 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 & $adb shell content query --uri content://jp.smdlab.auracalib.lens/head --projection spread_mm
 ```
 
-- 消した値は `history/lens-<日時>.json`・`history/head-<日時>.json` に残っている。戻したいときはそれを `lens.json`・`camera_to_head.json` に名前を変えて置く
+- 戻したいときは `calib-2026-12-20\lens.json`・`camera_to_head.json` を同じ場所に `adb push` する（`calib-2026-12-20\README.md`）
+- 12-20 のレンズは PC で 60 枚から計算したもの（端末の history には無い）。目の位置合わせは端末の history にも残る
 - host の「指で合わせる」の前の結果は、4 で host を開いたら最初に **「Clear align」** を押して消す
 
 ### 3-2. ボードを板に貼る（5 分）
@@ -115,7 +128,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
    - 傾きと距離も合わせる（画面の上に「傾きを合わせる」「近すぎる」などが出る）
    - **頭は止めて、ボードの方を動かす**。届かない位置は「この位置を飛ばす」。6 枚以上あれば「ここまでで計算」でも終われる
 4. 15 か所が終わると自動で計算する。誤差（rms）が 0.6 px 未満なら良好。悪ければもう一度「始める」
-   - [ ] rms：　　　px（12-20：0.26）　fx / fy：　　　　　画角：
+   - [ ] rms：　　　px（12-20：0.26）　fx / fy：　　　　　（12-20：870.2 / 872.9）　画角：　　　（12-20：72.7° × 44.8°）
 5. 「確認」を押す（押すたびに 補正あり → 補正なし → 終わり）
    - [ ] 補正ありの線画で、ドア枠や机の縁が、視野の端まで白い補助線と平行にまっすぐか
    - [ ] ボードを 50 cm くらいに置き、巻尺の距離と画面の距離：巻尺　　　mm ／ 画面　　　mm（差が 2% 以内なら焦点距離は良い）
@@ -129,7 +142,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
    - 左右に振るだけでなく、**上下（うなずく）とかしげ**も入れる（1 方向だけだと結果を使わない）
 3. 16 回で自動で計算する。8 回以上あれば「ここまでで計算」でも終われる
    - [ ] 頭の追跡が動いたか（「頭の位置が取れていない」のままでないか）
-   - [ ] カメラの位置：右　　cm、上　　cm、前　　cm　　ばらつき：　　mm、　　°（5 mm 未満なら良好。12-20：6.0 mm）
+   - [ ] カメラの位置：右　　cm、上　　cm、前　　cm（12-20：右 −0.7、上 2.2、前 2.3）　ばらつき：　　mm、　　°（5 mm 未満なら良好。12-20：6.0 mm、0.83°）
    - ばらつきが 15 mm 以上、カメラが頭の中心から 15 cm 以上離れている、回し方が偏っている、のときは保存されない。もう一度押してやり直す
 
 ### 3-5. 目で確かめる（5 分）
@@ -210,6 +223,8 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 6. [ ] 黄色い丸（パックの画面のカーソル）が、パックの上で指の位置と合っているように感じるか
 
 ## 6. ★ 持ち帰り（5 分）
+
+新しい校正値は `AuraCalib-device` に入る。12-20 の値（`calib-2026-12-20`）と並べて比べる。
 
 ```powershell
 cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
