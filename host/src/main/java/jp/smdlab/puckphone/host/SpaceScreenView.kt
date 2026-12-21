@@ -2,6 +2,7 @@ package jp.smdlab.puckphone.host
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
@@ -22,6 +23,9 @@ class SpaceScreenView(
 
     init {
         setBackgroundColor(EMPTY_SCREEN)
+        // Not opaque: an opaque SurfaceView keeps a black layer behind the app's screen, which shows wherever the app
+        // leaves it clear (the black window around a video or a photo, in recordings and over the puck)
+        surface.holder.setFormat(PixelFormat.TRANSLUCENT)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
