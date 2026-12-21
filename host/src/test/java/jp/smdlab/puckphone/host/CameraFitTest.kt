@@ -148,4 +148,22 @@ class CameraFitTest {
         assertTrue(FingerAlign.isForLens(fromGeneric, generic.withFit(measured, 1.06, "finger")))
         assertEquals("汎用の推定値、焦点距離 ×1.060", generic.withFit(measured, 1.06, "finger").lensSource)
     }
+
+    @Test
+    fun `a generic start keeps a lens AuraCalib measured, and only moves the camera to the head's centre`() {
+        val measuredLens = CameraCalibration(1280, 720, 870.21, 872.92, 632.72, 364.64, doubleArrayOf(-0.03, -0.05, 0.0, 0.0, 0.15),
+            measured, isModelLens = false, headSource = "AuraCalib")
+        val started = measuredLens.startedGeneric()
+        assertEquals(870.21, started.fx, 0.0)
+        assertEquals(632.72, started.cx, 0.0)
+        assertEquals(0.15, started.distortion[4], 0.0)
+        assertFalse(started.isModelLens)
+        assertTrue(started.isGenericStart)
+        assertArrayEquals(DoubleArray(3), started.cameraToHead.translation, 0.0)
+        assertEquals("AuraCalib", started.lensSource)
+        // Without a measured lens, the lens is the generic one too (the model's is this very device's)
+        val model = CameraCalibration(1280, 720, 870.21, 872.92, 632.72, 364.64, DoubleArray(5), measured,
+            isModelLens = true, headSource = "model")
+        assertEquals(CameraCalibration.generic().fx, model.startedGeneric().fx, 0.0)
+    }
 }

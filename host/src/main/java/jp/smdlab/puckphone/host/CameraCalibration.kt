@@ -28,7 +28,7 @@ class CameraCalibration(
     val headSource: String,
     /** The factor the focal lengths were corrected by (1: as measured, or the model's). */
     val focalScale: Double = 1.0,
-    /** Started from [generic], not from any camera's measured values: a test of calibrating with the film alone. */
+    /** The camera on the head started from [generic]'s (and the lens too, unless AuraCalib measured it): a test of calibrating with the film alone. */
     val isGenericStart: Boolean = false,
 ) {
     /** The focal length across before any correction by finger: tells whether a saved fit was made for this lens. */
@@ -36,7 +36,16 @@ class CameraCalibration(
         get() = fx / focalScale
 
     val lensSource: String
-        get() = (if (isGenericStart) GENERIC_SOURCE else if (isModelLens) "機種の既定値" else "AuraCalib") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
+        get() = (if (!isModelLens) "AuraCalib" else if (isGenericStart) GENERIC_SOURCE else "機種の既定値") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
+
+    /**
+     * For trying the film alone: the lens AuraCalib measured (with the film, say) if it did, else [generic]'s (the
+     * model's would be this very device's), and the camera on the head from [generic], so aligning by finger finds it.
+     */
+    fun startedGeneric(): CameraCalibration =
+        if (isModelLens) generic()
+        else CameraCalibration(width, height, fx, fy, cx, cy, distortion, generic().cameraToHead, isModelLens = false,
+            headSource = GENERIC_SOURCE, focalScale = focalScale, isGenericStart = true)
 
     /** With the camera on the head as aligning by finger found it, and the base focal lengths times [focalScale]. */
     fun withFit(cameraToHead: Rigid, focalScale: Double, headSource: String): CameraCalibration =
