@@ -201,6 +201,24 @@ class FingerAlignTest {
     }
 
     @Test
+    fun `only the rest while the finger touched the film counts`() {
+        val touch = FingerTouch(targets)
+        var time = 0L
+        // Resting near the target, but above the film (not yet touching), then laid on it while still moving
+        while (time < 2 * FingerTouch.STILL_MS) {
+            touch.sample(time, faceToHead, listOf(fingertip(0)))
+            time += FRAME_MS
+        }
+        val touchedAt = time
+        repeat(10) { i ->
+            val tip = fingertip(0)
+            touch.sample(time, faceToHead, listOf(doubleArrayOf(tip[0] + (if (i % 2 == 0) 0.006 else -0.006), tip[1], tip[2])))
+            time += FRAME_MS
+        }
+        assertTrue(touch.tap(time, sinceMs = touchedAt) is FingerTouch.Step.Missed)
+    }
+
+    @Test
     fun `the finger's lift for the tap is left out`() {
         val touch = FingerTouch(targets)
         val tip = fingertip(0)

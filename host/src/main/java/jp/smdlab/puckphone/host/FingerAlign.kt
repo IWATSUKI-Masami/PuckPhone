@@ -19,8 +19,8 @@ import kotlin.math.sqrt
 
 /**
  * Aligning by finger: each round, the user first holds the puck to a frame shown in the air ([AlignFrame], as for a
- * passport photo), then rests the index fingertip on each of the film's numbered targets and taps the film (the
- * trackpad under it, [onTap]); the glasses' hand tracking places the fingertip where it looks right. From the
+ * passport photo), then lays the index fingertip on each of the film's numbered targets and lifts it (the trackpad
+ * under the film feels both, [onPadTouch]); the glasses' hand tracking places the fingertip where it looks right. From the
  * touches it finds where the camera is on the head and, when the lens is the model's, how far off its focal length is
  * ([CameraFit]); both are kept across runs ([withSavedFit]) and [onCalibrated] restarts the tracking with them. Drives [FingerTouch] every frame and shows [TouchGuideView.Guide]s.
  * On the main thread.
@@ -49,9 +49,9 @@ class FingerAlign(
     private var placed = false
     /** Since when the puck has lain on the frame without a break; null while it does not. */
     private var onFrameSinceMs: Long? = null
-    /** When the last tap took a target (uptime). */
-    private var lastTapMs = Long.MIN_VALUE / 2
-    /** Why the last tap took nothing, shown until [missUntilMs]. */
+    /** Since when the finger has been on the film, as the trackpad feels it (uptime); null while it is not. */
+    private var touchedSinceMs: Long? = null
+    /** Why the last lift took nothing, shown until [missUntilMs]. */
     private var missNote: String? = null
     private var missUntilMs = 0L
 
@@ -89,7 +89,7 @@ class FingerAlign(
         finished = false
         placed = false
         onFrameSinceMs = null
-        lastTapMs = Long.MIN_VALUE / 2
+        touchedSinceMs = null
         missNote = null
         val near = if (follower.calibration?.isCameraGeneric == true) FingerTouch.NEAR_GENERIC_M else FingerTouch.NEAR_M
         touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS, nearM = near)
@@ -107,6 +107,8 @@ class FingerAlign(
         if (touch != null && !finished) log("指で合わせる：やめた")
         touch = null
         finished = false
+        touchedSinceMs = null
+        missNote = null
         shown = null
         frame?.close()
         frame = null
@@ -145,7 +147,8 @@ class FingerAlign(
         when (val step = t.sample(now, onPuck.faceToHead, fingertips)) {
             is FingerTouch.Step.Waiting -> {
                 val note = missNote?.takeIf { now < missUntilMs }
-                    ?: step.distanceM?.let { "指先から印まで %.0f mm。爪の先を十字に当てて止め、軽くタップ".format(it * MM_PER_M) }
+                    ?: (if (touchedSinceMs != null) "パッドに触れている。止めてから指を離す" else null)
+                    ?: step.distanceM?.let { "指先から印まで %.0f mm。爪の先を十字に当てて止め、指を離す".format(it * MM_PER_M) }
                     ?: "指が見えない：手をグラスの前に"
                 guide(t, note)
                 if (now - lastLogMs >= LOG_EVERY_MS) {
@@ -154,22 +157,27 @@ class FingerAlign(
                 }
             }
             FingerTouch.Step.Done -> finish(t)
-            else -> Unit // a frame takes nothing: only a tap does
+            else -> Unit // a frame takes nothing: only a lift does
         }
     }
 
     /**
-     * The user tapped the film (the trackpad under it) at [timeMs] (uptime): takes the target the finger rested on.
-     * Taps while the puck is still to be held to its frame, or within [TAP_REPEAT_MS] of the last (one tap can come
-     * both as a press and as a button), are left alone.
+     * The finger touched the film ([down]) or lifted from it, at [timeMs] (uptime), as the trackpad under it felt:
+     * a lift takes the target the finger rested on while touching. Touches while the puck is still to be held to its
+     * frame are left alone.
      */
-    fun onTap(timeMs: Long) {
+    fun onPadTouch(down: Boolean, timeMs: Long) {
         val t = touch ?: return
-        if (finished || !placed || timeMs - lastTapMs < TAP_REPEAT_MS) return
-        val step = t.tap(timeMs)
-        // Only a tap that took counts for the repeat: a quick retry after a miss is a new tap
-        if (step is FingerTouch.Step.Took) lastTapMs = timeMs
-        onStep(t, step)
+        if (finished) return
+        if (down) {
+            // Kept even while the puck is held to its frame: a finger laid then counts once the round's targets start
+            touchedSinceMs = timeMs
+            if (placed) guide(t, "パッドに触れている。止めてから指を離す")
+            return
+        }
+        val since = touchedSinceMs ?: return
+        touchedSinceMs = null
+        if (placed) onStep(t, t.tap(timeMs, since))
     }
 
     private fun onStep(t: FingerTouch, step: FingerTouch.Step) {
@@ -178,7 +186,7 @@ class FingerAlign(
             is FingerTouch.Step.Missed -> {
                 val note = when (step.why) {
                     FingerTouch.Miss.NOT_NEAR -> "取れない：指先が印 ${step.target + 1} の近くに無かった"
-                    FingerTouch.Miss.MOVING -> "取れない：指かパックが動いていた。爪の先を当てて止めてからタップ"
+                    FingerTouch.Miss.MOVING -> "取れない：指かパックが動いていた。爪の先を当てて少し止めてから離す"
                 }
                 // Kept up a moment: the frames' notes would replace it at once
                 missNote = note
@@ -242,7 +250,7 @@ class FingerAlign(
         placed = true
         frame?.hide()
         log("指で合わせる：${t.round + 1}/$ROUNDS か所目の枠に合った（${place.label}）。印を触る")
-        guide(t, "パックをそのまま止めて、印に爪の先を当ててタップ")
+        guide(t, "パックをそのまま止めて、印に爪の先を当てて止め、指を離す")
     }
 
     /** The puck seen just now lies on the frame at [wanted] (in the head's axes). */
@@ -256,7 +264,7 @@ class FingerAlign(
     private fun guide(t: FingerTouch, note: String, placing: Boolean = false) {
         val round = t.round.coerceAtMost(ROUNDS - 1)
         val next = if (t.isDone) targetsMm.size else t.next
-        val g = TouchGuideView.Guide(targetsMm, next, note, round, ROUNDS, PLACES[round], placing)
+        val g = TouchGuideView.Guide(targetsMm, next, note, round, ROUNDS, PLACES[round], placing, touching = touchedSinceMs != null)
         if (g == shown) return
         shown = g
         show(g)
@@ -333,8 +341,6 @@ class FingerAlign(
         /** The distance to the frame is shown in steps, so the guide is not redrawn for every millimetre. */
         private const val NOTE_MM_STEP = 5.0
         private const val NOTE_DEG_STEP = 3.0
-        /** A second tap this soon after one is the same tap. */
-        private const val TAP_REPEAT_MS = 300L
         /** A miss's reason stays in the guide this long. */
         private const val MISS_SHOWN_MS = 2000L
         /**

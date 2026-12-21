@@ -31,6 +31,8 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val place: PuckPlace? = null,
         /** The puck is still to be held to the round's frame in the air; no target yet. */
         val placing: Boolean = false,
+        /** The trackpad feels the finger on the film: the next target's ring turns green. */
+        val touching: Boolean = false,
     )
 
     var guide: Guide? = null
@@ -102,7 +104,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val x = cx + xMm.toFloat() * scale
         val y = cy + yMm.toFloat() * scale
         val r = ON_PUCK_RING_MM * scale
-        stroke.color = NEXT
+        stroke.color = if (g.touching) DONE else NEXT
         stroke.strokeWidth = ON_PUCK_LINE_MM * scale
         canvas.drawCircle(x, y, r, stroke)
         text.color = NEXT
@@ -251,8 +253,8 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val STEPS = listOf(
             "1. パックを枠に合わせた場所のまま止める。頭も止める",
             "2. もう片方の手の人差し指を、触る手の側から横向きに約 40° に寝かせる",
-            "3. 爪の先を、黄色い輪の中の十字に当てて止め、その場で軽くタップする",
-            "4. 取れると、輪が次の印に移る（5 つとも同じ向きで触る）",
+            "3. 爪の先を、黄色い輪の中の十字に当てる。パッドが感じると輪が緑になる",
+            "4. 0.5 秒ほど止めてから指を離すと取れて、輪が次の印に移る（5 つとも同じ向き）",
         )
     }
 }

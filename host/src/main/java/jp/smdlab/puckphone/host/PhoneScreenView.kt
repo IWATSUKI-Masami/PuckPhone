@@ -32,10 +32,13 @@ class PhoneScreenView(
     private val surface = SurfaceView(context)
     private val fingers = FingerOverlay(context)
     private val guide = TouchGuideView(context, detailed = false)
-    /** While aligning by finger: the guide covers the screen and the trackpad's presses go to [onGuideTap], not the app. */
+    /** While aligning by finger: the guide covers the screen and the trackpad's touches go to [onGuideTouch], not the app. */
     private var guiding = false
-    /** A press on the trackpad while aligning by finger, at its time (uptime): the finger on the film tapped. */
-    var onGuideTap: ((Long) -> Unit)? = null
+    /**
+     * While aligning by finger: the finger touched the film (true) or lifted from it (false), at the event's time
+     * (uptime). The pad feels the finger as soon as it is laid on the film.
+     */
+    var onGuideTouch: ((Boolean, Long) -> Unit)? = null
     private var loggedEvents = 0
     private var loggedPointer = 0
     private var pressing = false
@@ -69,7 +72,7 @@ class PhoneScreenView(
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
-        if (guiding) return guideTap(event)
+        if (guiding) return guideTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
             pressing = isPrimaryPress(event)
@@ -156,9 +159,12 @@ class PhoneScreenView(
         guide.guide = g
     }
 
-    /** While aligning: a press (a tap on the pad, or its click) is the finger's tap; nothing goes to the app. */
-    private fun guideTap(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) onGuideTap?.invoke(event.eventTime)
+    /** While aligning: the finger laid on the pad and lifted from it; nothing goes to the app. */
+    private fun guideTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onGuideTouch?.invoke(true, event.eventTime)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onGuideTouch?.invoke(false, event.eventTime)
+        }
         return true
     }
 
@@ -250,7 +256,7 @@ class PhoneScreenView(
 
     /** Also used by the activity when the capture is taken by its own window. */
     fun onTrackpad(event: MotionEvent): Boolean {
-        if (guiding) return guideTap(event)
+        if (guiding) return guideTouch(event)
         val xRange = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
         val yRange = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
         if (loggedEvents < LOG_EVENTS || event.actionMasked != MotionEvent.ACTION_MOVE) {

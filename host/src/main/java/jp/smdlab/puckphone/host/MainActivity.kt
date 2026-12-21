@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         phone = PhoneScreenView(this, PHONE_WIDTH_PX, PHONE_HEIGHT_PX, appLink, ::log)
-        phone.onGuideTap = { timeMs -> fingerAlign.onTap(timeMs) }
+        phone.onGuideTouch = { down, timeMs -> fingerAlign.onPadTouch(down, timeMs) }
         spaceScreen = SpaceScreenView(this, appLink)
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         setContentView(buildControls())
