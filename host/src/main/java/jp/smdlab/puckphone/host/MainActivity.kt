@@ -121,10 +121,13 @@ class MainActivity : ComponentActivity() {
     /** Starts following the real puck, when on and everything it needs is there. */
     private fun startFollowing() {
         val s = session ?: return
-        // Only while in front: a start from a late session or a permission answer would keep the camera in the background
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (!following || follower.isRunning) return
-        if (FOLLOW_PERMISSIONS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) return
+        // Only while in front: a start from a late session or a permission answer would keep the camera in the background
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            return log("追跡：まだ前面にない（${lifecycle.currentState}）ので、前面に来たら始める")
+        }
+        val missing = FOLLOW_PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) return log("追跡：許可が無いので始めない：$missing")
         follower.start(s)
     }
 
@@ -132,7 +135,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Choreographer.getInstance().postFrameCallback(frameCallback)
         tilt.start()
-        startFollowing()
+        // The lifecycle reads RESUMED only once onResume has returned
+        window.decorView.post { startFollowing() }
     }
 
     override fun onPause() {
