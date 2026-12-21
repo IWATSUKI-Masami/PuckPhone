@@ -3,12 +3,9 @@ package jp.smdlab.puckphone.demo.maze
 /** The centre of a cell, in cells. */
 fun Cell.center() = Vec2(x + 0.5f, y + 0.5f)
 
-/** A wall the player drew with a finger; it fades after [MazeGame.DRAWN_WALL_SECONDS]. */
-data class DrawnWall(val segment: Segment, val secondsLeft: Float)
-
 /** How the game feels on the real puck. */
 data class MazeSettings(
-    /** One cell on the puck's screen; the trackpad is about 58 × 131 mm. */
+    /** One cell on the puck's screen (the view sets it from its board: about 7.6 mm). */
     val cellSizeMetres: Float = 0.012f,
     /** Below 1 the ball rolls slower than a real one (TekkyuAR uses 0.3). */
     val gravityScale: Float = 0.3f,
@@ -16,13 +13,17 @@ data class MazeSettings(
 )
 
 /**
- * "パック迷路": tilt the puck and the steel ball rolls through the maze shown on it; a finger
- * stroke draws a short-lived wall. Immutable: every call returns the next state.
+ * "パック迷路": tilt the puck and the steel ball rolls through the maze shown on it. Two buttons help: [hop] makes
+ * the ball jump a little (in the air the tilt and the rolling resistance do not act on it, so it sails on), and
+ * [brake] takes most of its speed. Immutable: every call returns the next state.
  */
 data class MazeGame(
     val maze: Maze,
     val ball: Ball,
-    val drawnWalls: List<DrawnWall>,
+    /** How high the ball is over the board, cells (0: rolling on it). */
+    val height: Float,
+    /** How fast it rises (negative: falls), cells/s. */
+    val climb: Float,
     val elapsedSeconds: Float,
     val finished: Boolean,
     val lastImpactSpeed: Float,
@@ -39,25 +40,33 @@ data class MazeGame(
         val step = minOf(dt, MAX_STEP_SECONDS)
         val accel = BoardTilt.inPlaneAcceleration(gravityInBoard, settings.gravityScale, settings.cellSizeMetres)
         val gravity = BoardTilt.fullGravity(settings.gravityScale, settings.cellSizeMetres)
-        val walls = maze.wallSegments + drawnWalls.map { it.segment }
-        val result = BallPhysics.step(ball, accel, gravity, walls, step, settings.ball)
+        val inAir = height > 0f || climb > 0f
+        // In the air the board neither pushes nor holds the ball; the walls still stop it
+        val result = if (inAir) {
+            BallPhysics.step(ball.copy(resting = false), Vec2.ZERO, 0f, maze.wallSegments, step, settings.ball)
+        } else {
+            BallPhysics.step(ball, accel, gravity, maze.wallSegments, step, settings.ball)
+        }
+        val newClimb = if (inAir) climb - HOP_GRAVITY * step else 0f
+        val newHeight = if (inAir) maxOf(0f, height + (climb + newClimb) / 2f * step) else 0f
         return copy(
             ball = result.ball,
-            drawnWalls = drawnWalls.map { it.copy(secondsLeft = it.secondsLeft - step) }.filter { it.secondsLeft > 0f },
+            height = newHeight,
+            climb = if (newHeight > 0f) newClimb else 0f,
             elapsedSeconds = elapsedSeconds + step,
             finished = isInGoal(result.ball.position),
             lastImpactSpeed = result.impactSpeed,
         )
     }
 
-    /** Adds a finger stroke (points in cells) as walls, leaving out any piece that would touch the ball. */
-    fun drawStroke(points: List<Vec2>): MazeGame {
-        val clearance = settings.ball.radius * 1.2f
-        val added = points.zipWithNext { a, b -> Segment(a, b) }
-            .filter { (ball.position - it.closestPoint(ball.position)).length > clearance }
-            .map { DrawnWall(it, DRAWN_WALL_SECONDS) }
-        return copy(drawnWalls = drawnWalls + added)
+    /** The ball jumps [HOP_HEIGHT_CELLS] high; not again while it is in the air. */
+    fun hop(): MazeGame {
+        if (finished || height > 0f || climb > 0f) return this
+        return copy(climb = kotlin.math.sqrt(2f * HOP_GRAVITY * HOP_HEIGHT_CELLS))
     }
+
+    /** The ball loses most of its speed at once. */
+    fun brake(): MazeGame = if (finished) this else copy(ball = ball.copy(velocity = ball.velocity * BRAKE_KEEPS))
 
     fun withBall(newBall: Ball) = copy(ball = newBall)
 
@@ -70,14 +79,22 @@ data class MazeGame(
     }
 
     companion object {
-        const val DRAWN_WALL_SECONDS = 3f
+        /** A hop rises this high (cells): about the ball's size, less than the walls. */
+        const val HOP_HEIGHT_CELLS = 0.6f
+        /** And stays up this long (s): the board's own gravity would bring it down in a tenth of a second. */
+        const val HOP_SECONDS = 0.5f
+        /** The pull that brings a hop down in [HOP_SECONDS], cells/s². */
+        const val HOP_GRAVITY = 8f * HOP_HEIGHT_CELLS / (HOP_SECONDS * HOP_SECONDS)
+        /** A brake leaves this part of the speed. */
+        const val BRAKE_KEEPS = 0.15f
         /** The longest step the game takes at once, s. */
         const val MAX_STEP_SECONDS = 1f / 30f
 
         fun start(maze: Maze, settings: MazeSettings = MazeSettings()) = MazeGame(
             maze = maze,
             ball = Ball(maze.start.center()),
-            drawnWalls = emptyList(),
+            height = 0f,
+            climb = 0f,
             elapsedSeconds = 0f,
             finished = false,
             lastImpactSpeed = 0f,
