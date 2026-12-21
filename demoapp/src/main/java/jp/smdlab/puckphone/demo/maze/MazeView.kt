@@ -13,10 +13,10 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /**
- * D「パック迷路」: tilt the puck to roll the steel ball to the goal. The puck is held sideways (turned a quarter
- * clockwise from upright, the film's targets 2 and 5 at the bottom, one under each thumb), so the game is drawn
- * turned: a wide board, and two buttons over those targets (found by feel): the left one (on 5) makes the ball hop,
- * the right one (on 2) brakes it. Tap after the goal for the next maze.
+ * D「パック迷路」: tilt the puck to roll the steel ball to the goal. The puck is held sideways in the left hand
+ * (turned a quarter clockwise from upright, the film's targets 1 and 2 at its right end), so the game is drawn
+ * turned: a wide board on the left, and two buttons over those targets for the right forefinger (found by feel):
+ * the upper one (on 1) makes the ball hop, the lower one (on 2) brakes it. Tap after the goal for the next maze.
  *
  * "Sideways" coordinates (X right, Y down as the puck is held) come from the screen's (x, y) as X = h - y, Y = x.
  */
@@ -29,6 +29,9 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
     private var hopAt = Vec2.ZERO
     private var brakeAt = Vec2.ZERO
     private var buttonRadius = 1f
+    /** How long each button still shows pressed, s. */
+    private var hopLit = 0f
+    private var brakeLit = 0f
     /** The screen held sideways: its width and height then. */
     private var sideW = 1f
     private var sideH = 1f
@@ -44,6 +47,7 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
     private val wallPaint = paint(Color.rgb(40, 52, 70)).apply { strokeCap = Paint.Cap.ROUND }
     private val hopPaint = paint(Color.rgb(255, 140, 0))
     private val brakePaint = paint(Color.rgb(230, 60, 60))
+    private val litPaint = paint(Color.rgb(255, 230, 120))
     private val shadowPaint = paint(Color.argb(70, 20, 30, 40))
     private val buttonTextPaint = paint(Color.WHITE).apply { textAlign = Paint.Align.CENTER }
     private val floorPaint = paint(Color.rgb(236, 240, 245))
@@ -82,6 +86,8 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
             // When the tilt stops coming (tracking lost, host paused), the board is taken as level
             if (System.nanoTime() - lastGravityNanos > STALE_GRAVITY_NANOS) gravity = FLAT
             game = game.step(dt, gravity)
+            hopLit = (hopLit - dt).coerceAtLeast(0f)
+            brakeLit = (brakeLit - dt).coerceAtLeast(0f)
             impactFlash = if (game.lastImpactSpeed > IMPACT_FLASH_SPEED) 1f else (impactFlash - dt * 4f).coerceAtLeast(0f)
         }
         lastFrameNanos = frameTimeNanos
@@ -96,18 +102,20 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
         sideways.setValues(floatArrayOf(0f, 1f, 0f, -1f, 0f, h.toFloat(), 0f, 0f, 1f))
         val header = sideH * HEADER_FRACTION
         val margin = sideH * 0.03f
-        // The screen is the puck's face, so its width is the face's: targets 5 and 2 lie under the board, left and right
+        // The screen is the puck's face, so its width is the face's: targets 1 and 2 lie at the right end, one above
+        // the other, and the board takes the rest
         val pxPerMm = w / FACE_WIDTH_MM
-        val buttonsY = sideH / 2f + TARGET_SIDE_MM * pxPerMm
+        val buttonsX = sideW / 2f + TARGET_ALONG_MM * pxPerMm
         buttonRadius = BUTTON_RADIUS_MM * pxPerMm
-        hopAt = Vec2(sideW / 2f - TARGET_ALONG_MM * pxPerMm, buttonsY)
-        brakeAt = Vec2(sideW / 2f + TARGET_ALONG_MM * pxPerMm, buttonsY)
-        val boardBottom = buttonsY - buttonRadius - margin
+        hopAt = Vec2(buttonsX, sideH / 2f - TARGET_SIDE_MM * pxPerMm)
+        brakeAt = Vec2(buttonsX, sideH / 2f + TARGET_SIDE_MM * pxPerMm)
+        val boardRight = buttonsX - buttonRadius - margin
         // On a screen of another shape (the phone preview) the board still gets some room
-        cellPx = min((sideW - 2 * margin) / game.maze.width, (boardBottom - header) / game.maze.height).coerceAtLeast(MIN_CELL_PX)
+        cellPx = min((boardRight - margin) / game.maze.width, (sideH - header - margin) / game.maze.height).coerceAtLeast(MIN_CELL_PX)
         val bw = cellPx * game.maze.width
         val bh = cellPx * game.maze.height
-        board.set((sideW - bw) / 2, header, (sideW + bw) / 2, header + bh)
+        val left = (margin + boardRight - bw) / 2
+        board.set(left, header, left + bw, header + bh)
         wallPaint.strokeWidth = cellPx * 0.12f
         textPaint.textSize = header * 0.42f
         buttonTextPaint.textSize = buttonRadius * 0.5f
@@ -134,13 +142,16 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
         val shown = r * (1f + game.height * 0.5f)
         canvas.drawCircle(bx, by, shown, ballPaint)
         canvas.drawCircle(bx - shown * 0.35f, by - shown * 0.35f, shown * 0.3f, shinePaint)
-        drawButton(canvas, hopAt, hopPaint, "ジャンプ")
-        drawButton(canvas, brakeAt, brakePaint, "ブレーキ")
+        drawButton(canvas, hopAt, hopPaint, "ジャンプ", hopLit > 0f)
+        drawButton(canvas, brakeAt, brakePaint, "ブレーキ", brakeLit > 0f)
         if (game.finished) drawGoal(canvas)
     }
 
-    private fun drawButton(canvas: Canvas, at: Vec2, paint: Paint, label: String) {
-        canvas.drawCircle(at.x, at.y, buttonRadius, paint)
+    private fun drawButton(canvas: Canvas, at: Vec2, paint: Paint, label: String, lit: Boolean) {
+        // Pressed, the button grows inside a yellow ring, so the press is seen to arrive
+        val r = if (lit) buttonRadius * 1.1f else buttonRadius
+        if (lit) canvas.drawCircle(at.x, at.y, r * 1.12f, litPaint)
+        canvas.drawCircle(at.x, at.y, r, paint)
         canvas.drawText(label, at.x, at.y + buttonTextPaint.textSize * 0.35f, buttonTextPaint)
     }
 
@@ -150,7 +161,7 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
         textPaint.color = if (impactFlash > 0f) Color.rgb(230, 60, 40) else Color.rgb(30, 40, 55)
         canvas.drawText("%.1f s".format(seconds), sideW / 2f, header * 0.62f, textPaint)
         // The tilt as a dot in a ring, so the tilt reading can be checked at a glance
-        val cx = sideW * 0.92f
+        val cx = board.right - header * 0.5f // left of the buttons, which take the right end
         val cy = header * 0.5f
         val ring = header * 0.3f
         tiltPaint.style = Paint.Style.STROKE
@@ -171,15 +182,15 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Held in both hands, one thumb may rest on the screen while the other presses
+        // A finger of the holding hand may rest on the screen while the forefinger presses
         val action = event.actionMasked
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return true
         val i = event.actionIndex
         val at = Vec2(height - event.getY(i), event.getX(i)) // sideways
         game = when {
             game.finished -> newGame() // same size, so the layout stays
-            (at - hopAt).length <= buttonRadius * TOUCH_SLACK -> game.hop()
-            (at - brakeAt).length <= buttonRadius * TOUCH_SLACK -> game.brake()
+            (at - hopAt).length <= buttonRadius * TOUCH_SLACK -> game.hop().also { hopLit = LIT_SECONDS }
+            (at - brakeAt).length <= buttonRadius * TOUCH_SLACK -> game.brake().also { brakeLit = LIT_SECONDS }
             else -> game
         }
         return true
@@ -200,13 +211,13 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
     private fun toPx(p: Vec2) = Pair(board.left + p.x * cellPx, board.top + p.y * cellPx)
 
     private companion object {
-        /** A wide maze for the puck held sideways: about 7.6 mm cells over the buttons. */
-        const val MAZE_WIDTH = 16
-        const val MAZE_HEIGHT = 4
+        /** A wide maze for the puck held sideways: about 9.6 mm cells left of the buttons. */
+        const val MAZE_WIDTH = 11
+        const val MAZE_HEIGHT = 5
         const val HEADER_FRACTION = 0.1f
         /**
-         * The puck's face, and where the film's targets 5 and 2 are on it held sideways: 52.5 mm left and right of
-         * the centre, 17.5 mm below it.
+         * The puck's face, and where the film's targets 1 and 2 are on it held sideways: 52.5 mm right of the
+         * centre, 17.5 mm above and below it.
          */
         const val FACE_WIDTH_MM = 58f
         const val TARGET_ALONG_MM = 52.5f
@@ -220,9 +231,10 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
 
         fun newGame() = MazeGame.start(Maze.generate(MAZE_WIDTH, MAZE_HEIGHT, Random.nextInt()), MazeSettings(cellSizeMetres = CELL_M))
 
-        /** About the cells' size on the face (the board's height over 4 rows). */
-        const val CELL_M = 0.0076f
+        /** About the cells' size on the face. */
+        const val CELL_M = 0.0096f
         const val MIN_CELL_PX = 8f
+        const val LIT_SECONDS = 0.3f
 
         fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     }
