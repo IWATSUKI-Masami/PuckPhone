@@ -95,11 +95,12 @@ class FingerAlignTest {
      * [felt]; how many targets were taken, and when it ended.
      */
     private fun rest(touch: FingerTouch, from: Long, ms: Long, tip: DoubleArray, place: Rigid = faceToHead, felt: Boolean = true): Int {
-        if (felt) touch.padFelt(from)
         var taken = 0
         var time = from
         while (time < from + ms) {
             if (touch.sample(time, place, listOf(tip)) is FingerTouch.Step.Took) taken++
+            // Felt as it is laid there: after the first frame, which sees it has left the target taken before
+            if (felt && time == from) touch.padFelt(from)
             time += FRAME_MS
         }
         return taken
@@ -157,6 +158,42 @@ class FingerAlignTest {
         val touch = FingerTouch(targets)
         touch.padFelt(0)
         assertEquals(0, rest(touch, 5_000, 3 * FingerTouch.HOLD_MS, fingertip(0), felt = false))
+    }
+
+    @Test
+    fun `a feel from leaving the last target does not count for a finger hovering near the next`() {
+        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
+        var time = 2_000L
+        // Far off (lifted and moved away), the pad feeling it leave
+        wide.padFelt(time)
+        repeat(10) { wide.sample(time, faceToHead, listOf(doubleArrayOf(0.0, 0.0, 0.0))); time += FRAME_MS }
+        // Then still over the next target, half a second later, the pad feeling nothing
+        time += 500
+        assertEquals(0, rest(wide, time, 3 * FingerTouch.HOLD_MS, fingertip(1), felt = false))
+        // Laid on it (felt) and still: taken, though the hold started long after the feel
+        val laid = time + 3 * FingerTouch.HOLD_MS
+        assertEquals(1, rest(wide, laid, 3 * FingerTouch.HOLD_MS, fingertip(1)))
+    }
+
+    @Test
+    fun `a feel while the finger leaves the target taken does not count for the next`() {
+        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
+        // Lifted off the first (felt as it leaves, still within 1 cm), then still over the second, within 50 mm of it all along
+        wide.padFelt(2_000)
+        assertEquals(0, rest(wide, 2_000, 4 * FingerTouch.HOLD_MS, fingertip(1), felt = false))
+    }
+
+    @Test
+    fun `a frame without the fingertip keeps the feel`() {
+        val touch = FingerTouch(targets)
+        touch.padFelt(0)
+        var time = 0L
+        repeat(10) { touch.sample(time, faceToHead, listOf(fingertip(0))); time += FRAME_MS }
+        touch.sample(time, faceToHead, emptyList()) // the hand tracking lost it for a frame
+        time += FRAME_MS
+        assertEquals(1, rest(touch, time, 2 * FingerTouch.HOLD_MS, fingertip(0), felt = false))
     }
 
     @Test

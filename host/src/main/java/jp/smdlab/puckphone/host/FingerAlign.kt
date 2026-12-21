@@ -159,8 +159,9 @@ class FingerAlign(
     }
 
     /**
-     * The trackpad under the film felt the finger at [timeMs] (uptime): a touch, or its moves. It feels a nail only
-     * now and then, so each is passed on; a finger held still near a target counts only with one ([FingerTouch]).
+     * The trackpad under the film felt the finger at [timeMs] (uptime): a touch, or its moves (it sends nothing while
+     * the finger rests still), so each is passed on; a finger held still near a target counts only with one shortly
+     * before or during the hold ([FingerTouch]).
      */
     fun onPadFelt(timeMs: Long) {
         val t = touch ?: return

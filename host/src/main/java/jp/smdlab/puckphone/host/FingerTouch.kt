@@ -10,11 +10,11 @@ import kotlin.math.sqrt
  *
  * The fingertip joint lies inside the finger, about [fingerRadiusM] above the film, so the point taken is moved that
  * far into the face. A target is taken once the finger and the puck have both stayed still near it for [HOLD_MS] and
- * the trackpad under the film felt the finger meanwhile or just before ([padFelt]): a finger only hovering near a
- * target is not taken. The trackpad feels a nail only now and then, so one touch is enough. The targets are touched
- * [rounds] times, the puck held somewhere else each round: points at several distances and places tell a turn from
- * a shift, so the fit can stand for the whole eye alignment, not only the last place. Plain Kotlin, fed by the
- * activity every frame and whenever the trackpad feels the finger.
+ * the trackpad under the film felt the finger since it came near the target ([padFelt]): a finger only hovering near a
+ * target is not taken. The trackpad sends events only while the finger moves on it, so its laying down is enough.
+ * The targets are touched [rounds] times, the puck held somewhere else each round: points at several distances and
+ * places tell a turn from a shift, so the fit can stand for the whole eye alignment, not only the last place. Plain
+ * Kotlin, fed by the activity every frame and whenever the trackpad feels the finger.
  */
 class FingerTouch(
     /** The targets on the face, in metres from its centre (x right, y down, on the film). */
@@ -54,6 +54,13 @@ class FingerTouch(
     private val window = ArrayDeque<Sample>()
     /** Since when the finger has been near the target and still; null while it is not. */
     private var nearSinceMs: Long? = null
+    /**
+     * Since when the finger has been near the target, still or not; null once it has not been for [NEAR_GRACE_MS]
+     * (a frame or two without the fingertip, or a gap in the frames, does not end it).
+     */
+    private var approachedMs: Long? = null
+    /** When the finger was last near the target. */
+    private var lastNearMs: Long? = null
     /** When the trackpad last felt the finger (the frames' clock); null since the last target taken. */
     private var padFeltMs: Long? = null
     /**
@@ -81,6 +88,8 @@ class FingerTouch(
 
     /** The trackpad under the film felt the finger at [timeMs] (the frames' clock). */
     fun padFelt(timeMs: Long) {
+        // The finger still on the target just taken: its feel is of leaving it, not of the next
+        if (leftOn != null) return
         padFeltMs = maxOf(padFeltMs ?: timeMs, timeMs)
     }
 
@@ -100,7 +109,14 @@ class FingerTouch(
         leftOn?.let { last -> if (finger == null || PointFit.squaredDistance(finger, last) > LEAVE_M * LEAVE_M) leftOn = null }
         // A gap in the frames (the puck not seen) breaks the hold: it is to be seen still throughout
         val gap = window.isNotEmpty() && timeMs - window.last().timeMs > MAX_GAP_MS
-        if (finger == null || distance == null || distance > nearM || leftOn != null || gap) {
+        val near = finger != null && distance != null && distance <= nearM && leftOn == null
+        if (near) {
+            if (approachedMs == null) approachedMs = timeMs
+            lastNearMs = timeMs
+        } else if (lastNearMs?.let { timeMs - it > NEAR_GRACE_MS } != false) {
+            approachedMs = null
+        }
+        if (!near || gap) {
             nearSinceMs = null
             window.clear()
             return Step.Waiting(target, distance)
@@ -115,8 +131,9 @@ class FingerTouch(
         }
         val held = ((timeMs - since).toFloat() / HOLD_MS).coerceIn(0f, 1f)
         if (timeMs - since < HOLD_MS) return Step.Waiting(target, distance, held)
-        // The pad felt the finger during the hold or just before it was laid still
-        val felt = padFeltMs?.let { it >= timeMs - HOLD_MS - PAD_BEFORE_MS } == true
+        // The pad felt the finger since it came near this target (or just before): a feel of the finger leaving the
+        // last target, then hovering here, does not count
+        val felt = padFeltMs?.let { feel -> approachedMs?.let { feel >= it - PAD_BEFORE_MS } } == true
         if (!felt) return Step.Waiting(target, distance, held, needsPad = true)
 
         val fingerMean = PointFit.centroid(window.map { it.finger })
@@ -125,6 +142,8 @@ class FingerTouch(
         touched += fingerMean
         window.clear()
         nearSinceMs = null
+        approachedMs = null
+        lastNearMs = null
         padFeltMs = null
         // A new round's puck is held somewhere else: nothing to leave there
         leftOn = if (next == 0) null else fingerMean
@@ -165,10 +184,14 @@ class FingerTouch(
         /** Resting this long on a target (still, the pad having felt the finger) takes it. */
         const val HOLD_MS = 600L
         /**
-         * The pad's feel counts this long before the hold too (the finger is laid on the film, then held still); short,
-         * so the feel of a finger lifted from the last target does not count for one hovering over the next.
+         * The pad's feel counts from when the finger came near the target, or this little before it. The pad sends
+         * events only while a finger moves on it, so a finger laid on the film is felt as it is laid and not while it
+         * rests; counted from the hold's start instead, the feel was lost whenever the hand tracking's shake moved
+         * that start later.
          */
         const val PAD_BEFORE_MS = 300L
+        /** The finger counts as having stayed near a target through this long away (the hand tracking drops a frame). */
+        const val NEAR_GRACE_MS = 400L
         /** Frames further apart than this break a hold. */
         const val MAX_GAP_MS = 200L
         /** After a target is taken, the finger has left it once it is this far from where it rested. */
