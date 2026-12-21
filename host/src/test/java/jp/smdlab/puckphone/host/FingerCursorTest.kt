@@ -33,38 +33,6 @@ class FingerCursorTest {
         assertNull(FingerCursor.onFace(emptyList(), faceToHead))
     }
 
-    /** A palm [aboveMm] over the film (negative: behind it). */
-    private fun palm(aboveMm: Double): DoubleArray = faceToHead.apply(doubleArrayOf(0.0, 0.0, -aboveMm / 1000))
-
-    @Test
-    fun `of the holding hands' thumbs the one pressed deepest is taken`() {
-        val left = tip(17.0, 50.0, 3.0) to palm(-30.0)
-        val right = tip(17.0, -50.0, -6.0) to null
-        val at = FingerCursor.pressingThumb(listOf(left, right), faceToHead)
-        assertEquals(-50.0, at!!.yMm, 1e-9)
-    }
-
-    @Test
-    fun `held in one hand, its thumb does not take the pad's clicks`() {
-        val holding = tip(17.0, 50.0, -6.0) to palm(-30.0)
-        assertNull(FingerCursor.pressingThumb(listOf(holding), faceToHead))
-    }
-
-    @Test
-    fun `a thumb off the face or far above it does not count`() {
-        val onFace = tip(17.0, 50.0, -6.0) to palm(-30.0)
-        val off = tip(17.0, PuckFilm.FACE_HEIGHT_MM, 0.0) to palm(-30.0)
-        val high = tip(17.0, -50.0, FingerCursor.MAX_ABOVE_MM + 5) to null
-        assertNull(FingerCursor.pressingThumb(listOf(onFace, off), faceToHead))
-        assertNull(FingerCursor.pressingThumb(listOf(onFace, high), faceToHead))
-    }
-
-    @Test
-    fun `a pointing hand's thumb is not a pressing thumb`() {
-        val pointing = tip(0.0, 0.0, -8.0) to palm(60.0)
-        assertNull(FingerCursor.pressingThumb(listOf(pointing), faceToHead))
-    }
-
     @Test
     fun `of two fingertips the one nearer the film is taken`() {
         val at = FingerCursor.onFace(listOf(tip(-20.0, 0.0, 20.0), tip(15.0, 40.0, 2.0)), faceToHead)

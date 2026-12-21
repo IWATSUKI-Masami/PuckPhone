@@ -32,19 +32,6 @@ object FingerCursor {
         return onFace(pointing.map { it.first }, faceToHead)
     }
 
-    /**
-     * The thumb of a hand holding the puck (its palm not seen or under [PALM_MIN_ABOVE_M]) that presses the pad: of
-     * those on the face, the one deepest into it. Hands are (thumb tip, palm) in the head's axes. Holding the puck
-     * sideways, both thumbs lie on the pad; the pad's click tells when, and this tells where. Only while both hands
-     * hold it with their thumbs on the face: held in one hand, the pad is for the other hand's fingers.
-     */
-    fun pressingThumb(hands: List<Pair<DoubleArray, DoubleArray?>>, faceToHead: Rigid): OnFace? {
-        val headToFace = faceToHead.inverse()
-        val holding = hands.filter { (_, palm) -> palm == null || -headToFace.apply(palm)[2] < PALM_MIN_ABOVE_M }
-        val thumbs = onFaceAll(holding.map { it.first }, faceToHead).filter(::isNear)
-        return if (thumbs.size < 2) null else thumbs.minByOrNull { it.aboveMm }
-    }
-
     private fun isNear(it: OnFace): Boolean =
         it.aboveMm in MIN_ABOVE_MM..MAX_ABOVE_MM &&
             kotlin.math.abs(it.xMm) <= HALF_WIDTH_MM + MARGIN_MM && kotlin.math.abs(it.yMm) <= HALF_HEIGHT_MM + MARGIN_MM

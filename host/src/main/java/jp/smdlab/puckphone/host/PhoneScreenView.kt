@@ -92,8 +92,8 @@ class PhoneScreenView(
             if (!isPrimaryPress(event)) return true
             // With the finger seen, the pad's click is a quick tap where the finger is: pressing the pad moves the
             // finger (and the cursor) and takes a while, which the apps would take for a drag or a long press
-            padTapAt?.let { at ->
-                fingerTap(at)
+            if (fingerCursor != null) {
+                fingerTap()
                 return true
             }
             pressing = !isSamePress(event.eventTime)
@@ -123,17 +123,6 @@ class PhoneScreenView(
     }
 
     /**
-     * Where a thumb of the hands holding the puck presses, in this view's pixels (null when none is seen on the
-     * face): without [fingerCursor], the pad's clicks are [fingerTap]s there, so a game held sideways in both hands
-     * can be pressed by either thumb.
-     */
-    var thumbAt: Pair<Float, Float>? = null
-
-    /** Where the pad's click taps: the pointing fingertip, else the pressing thumb; null: at the cursor. */
-    private val padTapAt: Pair<Float, Float>?
-        get() = fingerCursor ?: thumbAt
-
-    /**
      * Where the hand tracking sees the fingertip over the puck's face, in this view's pixels; null when it sees none
      * near. While set it is the cursor: the pad's clicks become [fingerTap]s and swipes start there, wherever the
      * pad's pointer is.
@@ -153,7 +142,7 @@ class PhoneScreenView(
     fun fingerTap(at: Pair<Float, Float>? = fingerCursor) {
         val (x, y) = at ?: return
         val down = SystemClock.uptimeMillis()
-        if (guiding || pressing || isSamePress(down, x, y)) return
+        if (guiding || pressing || isSamePress(down)) return
         endSwipe()
         val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f }
         sendFinger(down, down, MotionEvent.ACTION_DOWN, coords)
@@ -212,21 +201,16 @@ class PhoneScreenView(
         lift.run()
     }
 
-    /** When and where the last press went to the app (uptime; px, null for a press at the pad's cursor). */
+    /** When the last press went to the app (uptime). */
     private var lastPressMs = Long.MIN_VALUE / 2
-    private var lastPressAt: Pair<Float, Float>? = null
 
     /**
-     * While a fingertip or thumb is seen, a press within [ONE_PRESS_MS] of the last one and near it is the same press
-     * seen again (by the pad and by the finger), so a quick double tap is one tap; one far from it (the other thumb)
-     * is another. Otherwise this one is noted as the last.
+     * While the finger cursor is shown, a press within [ONE_PRESS_MS] of the last one is the same press seen again
+     * (by the pad and by the finger), so a quick double tap is one tap; otherwise this one is noted as the last.
      */
-    private fun isSamePress(now: Long, x: Float? = null, y: Float? = null): Boolean {
-        val last = lastPressAt
-        val near = x == null || y == null || last == null || kotlin.math.hypot(x - last.first, y - last.second) < SAME_PRESS_PX
-        if (padTapAt != null && now - lastPressMs < ONE_PRESS_MS && near) return true
+    private fun isSamePress(now: Long): Boolean {
+        if (fingerCursor != null && now - lastPressMs < ONE_PRESS_MS) return true
         lastPressMs = now
-        lastPressAt = if (x != null && y != null) x to y else null
         return false
     }
 
@@ -420,12 +404,10 @@ class PhoneScreenView(
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) tookPressElsewhere = false
             return true
         }
-        val cursor = padTapAt
+        val cursor = fingerCursor
         if (cursor == null || guiding || !isPadFinger(event)) return false
         when (action) {
-            // Two-finger swipes start at a pointing fingertip only: the thumbs holding the puck are not swiping
             MotionEvent.ACTION_SCROLL -> {
-                if (fingerCursor == null) return false
                 logPointer("elsewhere", event)
                 // In this view's pixels, at the cursor: the other window's place means nothing here
                 val here = MotionEvent.obtain(event).apply { setLocation(cursor.first, cursor.second) }
@@ -435,7 +417,7 @@ class PhoneScreenView(
             MotionEvent.ACTION_DOWN -> {
                 logPointer("elsewhere", event)
                 tookPressElsewhere = true
-                if (isPrimaryPress(event) && slideDownTime == 0L) fingerTap(cursor)
+                if (isPrimaryPress(event) && slideDownTime == 0L) fingerTap()
             }
             else -> return false
         }
@@ -548,8 +530,6 @@ class PhoneScreenView(
         const val FINGER_TAP_MS = 80L
         /** The pad's click and the finger seen touching come this close for one press (the hand tracking lags). */
         const val ONE_PRESS_MS = 600L
-        /** Presses farther apart than this (about 8 mm on the face) are two, however close in time. */
-        const val SAME_PRESS_PX = 75f
         /** A press's finger cursor moving farther than this (about 3 mm on the face) makes it a drag. */
         const val DRAG_SLOP_PX = 28f
         /** No scroll for this long: the finger has left the pad. */
