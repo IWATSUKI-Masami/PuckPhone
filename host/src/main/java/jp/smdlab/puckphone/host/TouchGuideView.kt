@@ -147,7 +147,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         }
     }
 
-    /** From the side: the puck, the film on it, and the finger laid at about 40° with its nail tip on the film. */
+    /** From the side: the puck, the film on it, and the finger laid at about 40° with the pad of its tip on the film. */
     private fun drawSideView(canvas: Canvas, box: RectF) {
         val surfaceY = box.top + box.height() * 0.62f
         fill.color = PUCK
@@ -186,7 +186,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         canvas.drawText("横から見た指", box.left, box.top + text.textSize, text)
         canvas.drawText("約 ${FINGER_ANGLE_DEG.toInt()}°", touchX + box.width() * 0.2f, surfaceY - box.height() * 0.06f, text)
         text.textAlign = Paint.Align.CENTER
-        canvas.drawText("爪の先", touchX, surfaceY + box.height() * 0.36f, text)
+        canvas.drawText("指の腹の先端", touchX, surfaceY + box.height() * 0.36f, text)
     }
 
     private fun drawWords(canvas: Canvas, g: Guide, left: Float, top: Float) {
@@ -253,8 +253,8 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val STEPS = listOf(
             "1. パックを枠に合わせた場所のまま止める。頭も止める",
             "2. もう片方の手の人差し指を、触る手の側から横向きに約 40° に寝かせる",
-            "3. 爪の先を、黄色い輪の中の十字に当てる。パッドが感じると輪が緑になる",
-            "4. 0.5 秒ほど止めてから指を離すと取れて、輪が次の印に移る（5 つとも同じ向き）",
+            "3. 指の腹の先端を輪の中の十字に当てる。パッドが感じると輪が緑に",
+            "4. 0.6 秒止めると取れて、輪が次の印に移る。空中の枠からパックを動かさない",
         )
     }
 }

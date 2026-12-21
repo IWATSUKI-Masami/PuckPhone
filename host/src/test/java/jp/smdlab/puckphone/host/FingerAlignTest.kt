@@ -90,28 +90,29 @@ class FingerAlignTest {
         return DoubleArray(3) { onFilm[it] + outOfFace[it] * FingerTouch.FINGER_RADIUS_M }
     }
 
-    /** Rests [tip] still for [ms] from [from] (the puck at [place]), then taps; what the tap did. */
-    private fun restAndTap(touch: FingerTouch, from: Long, ms: Long, tip: DoubleArray, place: Rigid = faceToHead): FingerTouch.Step {
+    /**
+     * Rests [tip] still from [from] for [ms] (the puck at [place]), the pad feeling the finger at the start when
+     * [felt]; how many targets were taken, and when it ended.
+     */
+    private fun rest(touch: FingerTouch, from: Long, ms: Long, tip: DoubleArray, place: Rigid = faceToHead, felt: Boolean = true): Int {
+        if (felt) touch.padFelt(from)
+        var taken = 0
         var time = from
         while (time < from + ms) {
-            touch.sample(time, place, listOf(tip))
+            if (touch.sample(time, place, listOf(tip)) is FingerTouch.Step.Took) taken++
             time += FRAME_MS
         }
-        return touch.tap(time)
+        return taken
     }
 
     @Test
-    fun `resting on each target and tapping gives the correction`() {
+    fun `resting on each target with the pad feeling it gives the correction`() {
         val touch = FingerTouch(targets)
-        var time = 0L
-        for (target in targets.indices) {
+        targets.indices.forEach { target ->
             assertEquals(target, touch.next)
-            val took = restAndTap(touch, time, 2 * FingerTouch.STILL_MS, fingertip(target)) as FingerTouch.Step.Took
-            assertEquals(target, took.target)
-            time += 10_000
+            assertEquals(1, rest(touch, target * 10_000L, 2 * FingerTouch.HOLD_MS, fingertip(target)))
         }
-        assertTrue(touch.sample(time, faceToHead, emptyList()) is FingerTouch.Step.Done)
-        assertTrue(touch.tap(time) is FingerTouch.Step.Done)
+        assertTrue(touch.sample(100_000, faceToHead, emptyList()) is FingerTouch.Step.Done)
         val fit = touch.fit()
         assertNotNull(fit)
         // Not exact: the finger's radius is taken along the face as tracked, 0.8° off the real one
@@ -131,7 +132,7 @@ class FingerAlignTest {
                 val real = error * places[place]
                 val onFilm = real.apply(targets[target])
                 val tip = DoubleArray(3) { onFilm[it] - real.rotation[it * 3 + 2] * FingerTouch.FINGER_RADIUS_M }
-                assertTrue(restAndTap(touch, time, 2 * FingerTouch.STILL_MS, tip, places[place]) is FingerTouch.Step.Took)
+                assertEquals(1, rest(touch, time, 2 * FingerTouch.HOLD_MS, tip, places[place]))
                 time += 10_000
             }
         }
@@ -140,115 +141,86 @@ class FingerAlignTest {
     }
 
     @Test
-    fun `without a tap, a finger resting on a target is not taken`() {
+    fun `a finger hovering still near a target, the pad feeling nothing, is not taken`() {
         val touch = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
-        repeat(500) { i -> assertTrue(touch.sample(i * FRAME_MS, faceToHead, listOf(fingertip(0))) is FingerTouch.Step.Waiting) }
+        var waiting: FingerTouch.Step.Waiting? = null
+        repeat(200) { i -> waiting = touch.sample(i * FRAME_MS, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting }
         assertEquals(0, touch.taken)
+        assertTrue(waiting!!.needsPad)
+        // The pad feels it: taken at once (held long enough already)
+        touch.padFelt(200 * FRAME_MS)
+        assertTrue(touch.sample(201 * FRAME_MS, faceToHead, listOf(fingertip(0))) is FingerTouch.Step.Took)
     }
 
     @Test
-    fun `a tap with the finger far from the target, or moving, takes nothing`() {
+    fun `a feel long before the hold does not count`() {
+        val touch = FingerTouch(targets)
+        touch.padFelt(0)
+        assertEquals(0, rest(touch, 5_000, 3 * FingerTouch.HOLD_MS, fingertip(0), felt = false))
+    }
+
+    @Test
+    fun `a gap in the frames starts the hold again`() {
+        val touch = FingerTouch(targets)
+        touch.padFelt(0)
+        touch.sample(0, faceToHead, listOf(fingertip(0)))
+        // The puck unseen for a second, then seen again with the finger there: not taken at once
+        touch.padFelt(1_000)
+        assertTrue(touch.sample(1_000, faceToHead, listOf(fingertip(0))) is FingerTouch.Step.Waiting)
+        assertEquals(1, rest(touch, 1_000 + FRAME_MS, 2 * FingerTouch.HOLD_MS, fingertip(0)))
+    }
+
+    @Test
+    fun `a finger far from the target, or moving, is not taken`() {
         val touch = FingerTouch(targets)
         // The second target while the first is wanted
-        val far = restAndTap(touch, 0, 2 * FingerTouch.STILL_MS, fingertip(1)) as FingerTouch.Step.Missed
-        assertEquals(FingerTouch.Miss.NOT_NEAR, far.why)
+        assertEquals(0, rest(touch, 0, 3 * FingerTouch.HOLD_MS, fingertip(1)))
         // Near the first target but sliding back and forth by 1.5 cm
         val near = fingertip(0)
-        var time = 10_000L
-        repeat(60) { i ->
+        touch.padFelt(10_000)
+        repeat(100) { i ->
             val wobble = if (i % 2 == 0) 0.01 else -0.005
-            touch.sample(time, faceToHead, listOf(doubleArrayOf(near[0] + wobble, near[1], near[2])))
-            time += FRAME_MS
+            val tip = doubleArrayOf(near[0] + wobble, near[1], near[2])
+            assertTrue(touch.sample(10_000 + i * FRAME_MS, faceToHead, listOf(tip)) is FingerTouch.Step.Waiting)
         }
-        assertEquals(FingerTouch.Miss.MOVING, (touch.tap(time) as FingerTouch.Step.Missed).why)
-        // A rest long before the tap is not the tap's
-        time += 20_000
-        restAndTap(touch, time, 2 * FingerTouch.STILL_MS, near)
-        assertEquals(1, touch.taken)
-        val late = touch.tap(time + 2 * FingerTouch.STILL_MS + FingerTouch.KEEP_MS + 100)
-        assertTrue(late is FingerTouch.Step.Missed)
+        assertEquals(0, touch.next)
         assertNull(touch.fit())
     }
 
     @Test
-    fun `a second tap with the finger still on the target taken does not take the next`() {
+    fun `the hold builds up while the finger rests`() {
+        val touch = FingerTouch(targets)
+        val first = touch.sample(0, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
+        (FRAME_MS until FingerTouch.HOLD_MS / 2 step FRAME_MS).forEach { touch.sample(it, faceToHead, listOf(fingertip(0))) }
+        val later = touch.sample(FingerTouch.HOLD_MS / 2, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
+        assertEquals(0f, first.held, 1e-6f)
+        assertEquals(0.5f, later.held, 0.01f)
+        val none = touch.sample(FingerTouch.HOLD_MS, faceToHead, emptyList()) as FingerTouch.Step.Waiting
+        assertNull(none.distanceM)
+        assertEquals(0f, none.held, 1e-6f)
+    }
+
+    @Test
+    fun `a finger left on the target taken is not taken for the next`() {
         val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
-        assertTrue(restAndTap(wide, 0, 2 * FingerTouch.STILL_MS, fingertip(0)) is FingerTouch.Step.Took)
-        // Still on the first target, 35 mm from the second (within 50 mm): another press a while later
-        assertTrue(restAndTap(wide, 1_000, 3 * FingerTouch.STILL_MS, fingertip(0)) is FingerTouch.Step.Missed)
+        assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
+        // Still on the first target, 35 mm from the second (within 50 mm), the pad feeling it again
+        assertEquals(0, rest(wide, 2_000, 5 * FingerTouch.HOLD_MS, fingertip(0)))
         assertEquals(1, wide.next)
         // Moved onto the second: taken
-        assertTrue(restAndTap(wide, 5_000, 2 * FingerTouch.STILL_MS, fingertip(1)) is FingerTouch.Step.Took)
-    }
-
-    @Test
-    fun `a tap after the frames stopped, or after the finger left, takes nothing`() {
-        val touch = FingerTouch(targets)
-        var time = 0L
-        while (time < 2 * FingerTouch.STILL_MS) {
-            touch.sample(time, faceToHead, listOf(fingertip(0)))
-            time += FRAME_MS
-        }
-        // No frames since (the puck not seen): a tap a second later is past the rest
-        assertTrue(touch.tap(time + 1_000) is FingerTouch.Step.Missed)
-        // The finger moved off for most of a second, then a tap
-        repeat(40) {
-            touch.sample(time, faceToHead, listOf(fingertip(1)))
-            time += FRAME_MS
-        }
-        assertTrue(touch.tap(time) is FingerTouch.Step.Missed)
-        assertEquals(0, touch.taken)
-    }
-
-    @Test
-    fun `only the rest while the finger touched the film counts`() {
-        val touch = FingerTouch(targets)
-        var time = 0L
-        // Resting near the target, but above the film (not yet touching), then laid on it while still moving
-        while (time < 2 * FingerTouch.STILL_MS) {
-            touch.sample(time, faceToHead, listOf(fingertip(0)))
-            time += FRAME_MS
-        }
-        val touchedAt = time
-        repeat(10) { i ->
-            val tip = fingertip(0)
-            touch.sample(time, faceToHead, listOf(doubleArrayOf(tip[0] + (if (i % 2 == 0) 0.006 else -0.006), tip[1], tip[2])))
-            time += FRAME_MS
-        }
-        assertTrue(touch.tap(time, sinceMs = touchedAt) is FingerTouch.Step.Missed)
-    }
-
-    @Test
-    fun `the finger's lift for the tap is left out`() {
-        val touch = FingerTouch(targets)
-        val tip = fingertip(0)
-        var time = 0L
-        while (time < 2 * FingerTouch.STILL_MS) {
-            touch.sample(time, faceToHead, listOf(tip))
-            time += FRAME_MS
-        }
-        // Lifting 8 mm off the film and coming back down, as a tap does
-        listOf(0.003, 0.006, 0.008, 0.006, 0.003).forEach { up ->
-            touch.sample(time, faceToHead, listOf(doubleArrayOf(tip[0], tip[1], tip[2] + up)))
-            time += FRAME_MS
-        }
-        val took = touch.tap(time) as FingerTouch.Step.Took
-        val restOffset = DoubleArray(3) { tip[it] - faceToHead.apply(targets[0])[it] }
-        // The finger's radius moves the point into the face (z here); the lift adds nothing
-        assertEquals(restOffset[0], took.offsetM[0], 1e-9)
-        assertEquals(restOffset[1], took.offsetM[1], 1e-9)
+        assertEquals(1, rest(wide, 10_000, 2 * FingerTouch.HOLD_MS, fingertip(1)))
     }
 
     @Test
     fun `from a generic camera position, a finger a few cm off as tracked is still taken`() {
         val off = fingertip(0).let { doubleArrayOf(it[0] + 0.03, it[1], it[2]) } // 30 mm: the camera off by about that
-        assertTrue(restAndTap(FingerTouch(targets), 0, 2 * FingerTouch.STILL_MS, off) is FingerTouch.Step.Missed)
+        assertEquals(0, rest(FingerTouch(targets), 0, 2 * FingerTouch.HOLD_MS, off))
         val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
-        assertTrue(restAndTap(wide, 0, 2 * FingerTouch.STILL_MS, off) is FingerTouch.Step.Took)
+        assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, off))
         // The next target, the puck having moved meanwhile: taken as well
         val moved = turn(5.0, 0.0, 1.0, 0.0, doubleArrayOf(0.02, 0.0, 0.0)) * faceToHead
         val next = moved.apply(targets[1]).let { doubleArrayOf(it[0] + 0.03, it[1], it[2]) }
-        assertTrue(restAndTap(wide, 10_000, 2 * FingerTouch.STILL_MS, next, moved) is FingerTouch.Step.Took)
+        assertEquals(1, rest(wide, 10_000, 2 * FingerTouch.HOLD_MS, next, moved))
     }
 
     @Test

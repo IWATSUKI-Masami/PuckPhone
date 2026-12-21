@@ -32,13 +32,13 @@ class PhoneScreenView(
     private val surface = SurfaceView(context)
     private val fingers = FingerOverlay(context)
     private val guide = TouchGuideView(context, detailed = false)
-    /** While aligning by finger: the guide covers the screen and the trackpad's touches go to [onGuideTouch], not the app. */
+    /** While aligning by finger: the guide covers the screen and the trackpad's touches go to [onGuideFelt], not the app. */
     private var guiding = false
     /**
-     * While aligning by finger: the finger touched the film (true) or lifted from it (false), at the event's time
-     * (uptime). The pad feels the finger as soon as it is laid on the film.
+     * While aligning by finger: the pad felt the finger on the film at the event's time (uptime): any touch or hover
+     * event, which the pad sends only while something is on it (a nail is felt only now and then).
      */
-    var onGuideTouch: ((Boolean, Long) -> Unit)? = null
+    var onGuideFelt: ((Long) -> Unit)? = null
     private var loggedEvents = 0
     private var loggedPointer = 0
     private var pressing = false
@@ -72,7 +72,7 @@ class PhoneScreenView(
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
-        if (guiding) return guideTouch(event)
+        if (guiding) return guideFelt(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
             pressing = isPrimaryPress(event)
@@ -159,14 +159,19 @@ class PhoneScreenView(
         guide.guide = g
     }
 
-    /** While aligning: the finger laid on the pad and lifted from it; nothing goes to the app. */
-    private fun guideTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> onGuideTouch?.invoke(true, event.eventTime)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onGuideTouch?.invoke(false, event.eventTime)
-        }
+    /** While aligning: the pad felt the finger; nothing goes to the app. */
+    private fun guideFelt(event: MotionEvent): Boolean {
+        if (isPadFinger(event) && event.actionMasked != MotionEvent.ACTION_CANCEL) onGuideFelt?.invoke(event.eventTime)
         return true
     }
+
+    /**
+     * A finger on the puck's trackpad: AURA sends it as a mouse with a finger tool (or a touchpad while the pointer
+     * is captured). A hand's ray on the panel comes otherwise (seen as a touchscreen with a mouse tool) and is not one.
+     */
+    private fun isPadFinger(event: MotionEvent): Boolean =
+        event.isFromSource(InputDevice.SOURCE_TOUCHPAD) ||
+            (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER)
 
     /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
     fun resetPointer() {
@@ -217,7 +222,12 @@ class PhoneScreenView(
     /** The pointer over the panel without pressing: the cursor is shown, and two-finger slides swipe. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         logPointer("hover", event)
-        if (guiding) return true
+        if (guiding) {
+            // The pad moves the pointer only while a finger is on it: that is the finger felt too
+            val onPad = event.actionMasked == MotionEvent.ACTION_HOVER_ENTER || event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+            if (onPad && isPadFinger(event)) onGuideFelt?.invoke(event.eventTime)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> onHover(event.x, event.y)
             MotionEvent.ACTION_HOVER_EXIT -> onHoverExit(event.x, event.y)
@@ -256,7 +266,7 @@ class PhoneScreenView(
 
     /** Also used by the activity when the capture is taken by its own window. */
     fun onTrackpad(event: MotionEvent): Boolean {
-        if (guiding) return guideTouch(event)
+        if (guiding) return guideFelt(event)
         val xRange = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
         val yRange = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
         if (loggedEvents < LOG_EVENTS || event.actionMasked != MotionEvent.ACTION_MOVE) {
