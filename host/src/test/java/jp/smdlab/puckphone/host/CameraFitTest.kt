@@ -105,4 +105,47 @@ class CameraFitTest {
         assertEquals(870.0, twice.baseFx, 1e-9)
         assertEquals(632.0, twice.cx, 0.0)
     }
+
+    @Test
+    fun `the generic start knows only the field of view and the camera's axes`() {
+        val generic = CameraCalibration.generic()
+        assertEquals(640 / kotlin.math.tan(Math.toRadians(38.0)), generic.fx, 1e-9)
+        assertEquals(generic.fx, generic.fy, 0.0)
+        assertEquals(640.0, generic.cx, 0.0)
+        assertEquals(360.0, generic.cy, 0.0)
+        assertTrue(generic.distortion.all { it == 0.0 })
+        assertArrayEquals(measured.rotation, generic.cameraToHead.rotation, 0.0)
+        assertArrayEquals(DoubleArray(3), generic.cameraToHead.translation, 0.0)
+        assertTrue(generic.isModelLens)
+        assertTrue(generic.withFit(measured, 1.05, "finger").isGenericStart)
+    }
+
+    @Test
+    fun `from the generic start, the finger finds the camera and the focal length`() {
+        val generic = CameraCalibration.generic()
+        val trueFx = 870.21
+        // The true camera, a little turned; the generic lens's shorter focal length puts each target nearer
+        val truth = turn(2.0, 0.2, 1.0, 0.0) * measured
+        val touched = seen.map(truth::apply)
+        val tracked = seen.map { p -> generic.cameraToHead.apply(doubleArrayOf(p[0], p[1], p[2] * generic.fx / trueFx)) }
+        val fit = requireNotNull(CameraFit.fit(generic.cameraToHead, tracked, touched, fitDepthScale = true))
+        assertEquals(trueFx / generic.fx, fit.depthScale, 2e-3)
+        assertFalse(CameraFit.isAtEdge(fit.depthScale))
+        assertTrue(distance(truth, fit.cameraToHead) < 1e-3)
+        assertTrue(FingerAlign.isBelievable(fit.cameraToHead))
+    }
+
+    @Test
+    fun `a fit saved from the generic start is not put on the measured lens, nor the other way`() {
+        val generic = CameraCalibration.generic()
+        val measuredLens = CameraCalibration(1280, 720, 870.21, 872.92, 632.72, 364.64, DoubleArray(5), measured,
+            isModelLens = false, headSource = "AuraCalib")
+        val fromGeneric = FingerAlign.Companion.SavedFit(measured, 1.06, generic.baseFx)
+        val fromMeasured = FingerAlign.Companion.SavedFit(measured, 1.0, measuredLens.baseFx)
+        assertTrue(FingerAlign.isForLens(fromGeneric, generic))
+        assertFalse(FingerAlign.isForLens(fromGeneric, measuredLens))
+        assertFalse(FingerAlign.isForLens(fromMeasured, generic))
+        assertTrue(FingerAlign.isForLens(fromGeneric, generic.withFit(measured, 1.06, "finger")))
+        assertEquals("汎用の推定値、焦点距離 ×1.060", generic.withFit(measured, 1.06, "finger").lensSource)
+    }
 }

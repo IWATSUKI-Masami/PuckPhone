@@ -1,7 +1,9 @@
 package jp.smdlab.puckphone.host
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import kotlin.math.tan
 
 /**
  * The glasses' camera: the lens, and where the camera is on the head. Both are needed to put a thing the camera tracks
@@ -26,20 +28,31 @@ class CameraCalibration(
     val headSource: String,
     /** The factor the focal lengths were corrected by (1: as measured, or the model's). */
     val focalScale: Double = 1.0,
+    /** Started from [generic], not from any camera's measured values: a test of calibrating with the film alone. */
+    val isGenericStart: Boolean = false,
 ) {
     /** The focal length across before any correction by finger: tells whether a saved fit was made for this lens. */
     val baseFx: Double
         get() = fx / focalScale
 
     val lensSource: String
-        get() = (if (isModelLens) "機種の既定値" else "AuraCalib") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
+        get() = (if (isGenericStart) GENERIC_SOURCE else if (isModelLens) "機種の既定値" else "AuraCalib") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
 
     /** With the camera on the head as aligning by finger found it, and the base focal lengths times [focalScale]. */
     fun withFit(cameraToHead: Rigid, focalScale: Double, headSource: String): CameraCalibration =
         CameraCalibration(width, height, baseFx * focalScale, fy / this.focalScale * focalScale, cx, cy, distortion,
-            cameraToHead, isModelLens, headSource, focalScale)
+            cameraToHead, isModelLens, headSource, focalScale, isGenericStart)
 
     companion object {
+        /** Intent extra (boolean): start from [generic], ignoring AuraCalib and the model's values. */
+        const val EXTRA_GENERIC_START = "generic_start"
+        private const val GENERIC_SOURCE = "汎用の推定値"
+
+        /**
+         * Whether [activity] was started to try [generic] (adb: `am start -S ... --ez generic_start true`). The flag stays
+         * with the activity's intent, so a test is ended by starting it again with -S and without the flag.
+         */
+        fun isGenericStart(activity: Activity): Boolean = activity.intent?.getBooleanExtra(EXTRA_GENERIC_START, false) == true
         private const val AUTHORITY = "jp.smdlab.auracalib.lens"
         private val LENS_COLUMNS = listOf("fx", "fy", "cx", "cy")
         private val DISTORTION_COLUMNS = listOf("k1", "k2", "p1", "p2", "k3")
@@ -56,6 +69,21 @@ class CameraCalibration(
          * head's centre, 2.2 cm up and 2.3 cm ahead. Only a start: aligning by finger finds this camera's.
          */
         val MODEL_CAMERA_TO_HEAD = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0), doubleArrayOf(-0.007, 0.022, -0.023))
+
+        /** The field of view across AuraCalib also guesses before it has measured anything. */
+        const val GENERIC_FOV_DEG = 76.0
+
+        /**
+         * What could be known without measuring any AURA: the field of view guessed, the centre in the middle, no
+         * distortion, and the camera at the head's centre with its axes turned to the head's. For trying, on a device whose
+         * values are the model's, whether aligning by finger alone gets from nothing to a good fit.
+         */
+        fun generic(): CameraCalibration {
+            val f = MODEL_WIDTH / 2.0 / tan(Math.toRadians(GENERIC_FOV_DEG / 2))
+            return CameraCalibration(MODEL_WIDTH, MODEL_HEIGHT, f, f, MODEL_WIDTH / 2.0, MODEL_HEIGHT / 2.0, DoubleArray(5),
+                Rigid(MODEL_CAMERA_TO_HEAD.rotation.copyOf(), DoubleArray(3)), isModelLens = true,
+                headSource = GENERIC_SOURCE, isGenericStart = true)
+        }
 
         /**
          * Reads both from AuraCalib, taking the model's for what it has not measured (said through [note]; with AuraCalib

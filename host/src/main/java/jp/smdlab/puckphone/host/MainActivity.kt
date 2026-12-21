@@ -438,7 +438,7 @@ class MainActivity : ComponentActivity() {
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Clear align") {
                 fingerAlign.stop()
-                FingerAlign.saveFit(this@MainActivity, null)
+                FingerAlign.saveFit(this@MainActivity, CameraCalibration.isGenericStart(this@MainActivity), null)
                 log("指で合わせた結果を消した")
                 recalibrate()
             })

@@ -115,7 +115,12 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             log("追跡：OpenCV を読み込めない")
             return null
         }
-        val read = CameraCalibration.read(activity, { log("追跡：$it") }) { log("追跡できない：$it") } ?: return null
+        val read = if (CameraCalibration.isGenericStart(activity)) {
+            log("追跡：試験：AuraCalib と機種の値を使わず、汎用の推定値（画角 %.0f°、歪みなし、カメラは頭の中心）から始める".format(CameraCalibration.GENERIC_FOV_DEG))
+            CameraCalibration.generic()
+        } else {
+            CameraCalibration.read(activity, { log("追跡：$it") }) { log("追跡できない：$it") } ?: return null
+        }
         return FingerAlign.withSavedFit(activity, read, log)
     }
 

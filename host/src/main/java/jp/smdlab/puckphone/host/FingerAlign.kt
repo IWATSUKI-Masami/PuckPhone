@@ -227,7 +227,7 @@ class FingerAlign(
         if (c != null && result != null) {
             val (fit, note) = result
             val focalScale = c.focalScale * fit.depthScale
-            saveFit(activity, SavedFit(fit.cameraToHead, focalScale, c.baseFx))
+            saveFit(activity, c.isGenericStart, SavedFit(fit.cameraToHead, focalScale, c.baseFx))
             log("指で合わせる：カメラの位置を決めた（${describeCamera(fit.cameraToHead)}、残りのずれ %.1f mm）%s。保存した"
                 .format(fit.rmsM * MM_PER_M, note))
         }
@@ -315,6 +315,8 @@ class FingerAlign(
         private const val SAME_LENS = 1e-3
         private const val PREFS = "finger_align"
         private const val KEY_FIT = "camera_fit"
+        /** The fit made from [CameraCalibration.generic], kept apart so that trying it leaves the real one as it was. */
+        private const val KEY_FIT_GENERIC = "camera_fit_generic"
         /** What earlier versions saved: a correction on top of AuraCalib's camera, no longer read. */
         private const val KEY_OLD = "correction"
         private const val SAVED_VALUES = 14
@@ -322,17 +324,20 @@ class FingerAlign(
         /** What aligning by finger found: the camera on the head, the factor for the focal lengths, and the lens's base fx. */
         class SavedFit(val cameraToHead: Rigid, val focalScale: Double, val baseFx: Double)
 
-        fun saveFit(context: Context, fit: SavedFit?) {
+        private fun key(genericStart: Boolean) = if (genericStart) KEY_FIT_GENERIC else KEY_FIT
+
+        /** Saves [fit] (or, null, clears it) for a calibration started from [CameraCalibration.generic] or not. */
+        fun saveFit(context: Context, genericStart: Boolean, fit: SavedFit?) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
                 remove(KEY_OLD)
-                if (fit == null) remove(KEY_FIT)
-                else putString(KEY_FIT, (fit.cameraToHead.rows() + fit.focalScale + fit.baseFx).joinToString(","))
+                if (fit == null) remove(key(genericStart))
+                else putString(key(genericStart), (fit.cameraToHead.rows() + fit.focalScale + fit.baseFx).joinToString(","))
             }.apply()
         }
 
         /** The fit saved by the last alignment; null when there is none, or (said through [log]) when it is unusable. */
-        fun loadFit(context: Context, log: (String) -> Unit): SavedFit? {
-            val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FIT, null) ?: return null
+        fun loadFit(context: Context, genericStart: Boolean, log: (String) -> Unit): SavedFit? {
+            val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key(genericStart), null) ?: return null
             val values = saved.split(',').mapNotNull { it.toDoubleOrNull() }
             val camera = values.takeIf { it.size == SAVED_VALUES }?.let { Rigid.fromRows(it.take(12)) }
             return when {
@@ -346,13 +351,16 @@ class FingerAlign(
 
         /** [c] with the fit saved by the last alignment, when it was made for the same lens; else [c] as it is. */
         fun withSavedFit(context: Context, c: CameraCalibration, log: (String) -> Unit): CameraCalibration {
-            val fit = loadFit(context, log) ?: return c
-            if (kotlin.math.abs(fit.baseFx - c.baseFx) > SAME_LENS * c.baseFx) {
+            val fit = loadFit(context, c.isGenericStart, log) ?: return c
+            if (!isForLens(fit, c)) {
                 log("追跡：指で合わせた結果は別のレンズの値で求めたので使わない（もう一度指で合わせる）")
                 return c
             }
             return c.withFit(fit.cameraToHead, fit.focalScale, "指で合わせた結果")
         }
+
+        /** [fit] was made with [c]'s lens (its base focal length), so it can be put on it. */
+        fun isForLens(fit: SavedFit, c: CameraCalibration): Boolean = kotlin.math.abs(fit.baseFx - c.baseFx) <= SAME_LENS * c.baseFx
 
         /** Near the head's centre, and turned as the model's camera is, give or take a little. */
         fun isBelievable(cameraToHead: Rigid): Boolean =
