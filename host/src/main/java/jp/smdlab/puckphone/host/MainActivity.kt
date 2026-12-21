@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var following = true
     /** When the hand tracking last saw a fingertip over the puck's face (uptime). */
     private var fingerSeenMs = Long.MIN_VALUE / 2
+    private var thumbSeenMs = Long.MIN_VALUE / 2
     private var fingerLogMs = Long.MIN_VALUE / 2
     private val fingerPress = FingerCursor.Press()
     private val fingerStroke = FingerStroke()
@@ -286,9 +287,10 @@ class MainActivity : ComponentActivity() {
         val onPuck = follower.latest()
         val at = if (onPuck == null || !following || alignGuide.guide != null) null else {
             val worldToHead = onPuck.headToWorld.inverse()
-            val hands = fingertips.handsInWorld().map { (tip, palm) -> worldToHead.apply(tip) to palm?.let(worldToHead::apply) }
+            val hands = fingertips.handsInWorld().mapNotNull { h -> h.tip?.let { worldToHead.apply(it) to h.palm?.let(worldToHead::apply) } }
             FingerCursor.onFaceOfHands(hands, onPuck.faceToHead)
         }
+        pointThumb(onPuck)
         val now = SystemClock.uptimeMillis()
         logFingerCursor(now, onPuck, at)
         if (at != null) {
@@ -312,6 +314,25 @@ class MainActivity : ComponentActivity() {
         strokes.forEach(phone::fingerStroke)
     }
 
+    /** Where the pad's click goes when no fingertip points: the holding hands' thumb pressing deepest. */
+    private fun pointThumb(onPuck: PuckFollower.OnPuck?) {
+        val thumb = if (onPuck == null || !following || alignGuide.guide != null) null else {
+            val worldToHead = onPuck.headToWorld.inverse()
+            val thumbs = fingertips.handsInWorld().mapNotNull { h ->
+                h.thumb?.let { worldToHead.apply(it) to h.palm?.let(worldToHead::apply) }
+            }
+            FingerCursor.pressingThumb(thumbs, onPuck.faceToHead)
+        }
+        val now = SystemClock.uptimeMillis()
+        if (thumb != null) {
+            thumbSeenMs = now
+            phone.thumbAt = FingerCursor.toPx(thumb, PHONE_WIDTH_PX, PHONE_HEIGHT_PX)
+        } else if (now - thumbSeenMs > FINGER_KEPT_MS || alignGuide.guide != null) {
+            // As the fingertip: a frame or two without the thumbs keeps where they were
+            phone.thumbAt = null
+        }
+    }
+
     /** Every 2 s while a hand is seen: where its fingertips are on the face, and whether the cursor is on. */
     private fun logFingerCursor(now: Long, onPuck: PuckFollower.OnPuck?, at: FingerCursor.OnFace?) {
         if (now - fingerLogMs < FINGER_LOG_MS || alignGuide.guide != null) return
@@ -320,10 +341,12 @@ class MainActivity : ComponentActivity() {
         fingerLogMs = now
         if (onPuck == null) return log("指のカーソル：手は見えるが、パックが見えない")
         val worldToHead = onPuck.headToWorld.inverse()
-        val all = fingertips.handsInWorld().joinToString { (tip, palm) ->
-            val tipAt = FingerCursor.onFaceAll(listOf(worldToHead.apply(tip)), onPuck.faceToHead).single()
-            val palmAbove = palm?.let { FingerCursor.onFaceAll(listOf(worldToHead.apply(it)), onPuck.faceToHead, 0.0).single().aboveMm }
-            "x %.0f y %.0f 高さ %.0f 手のひら %s".format(tipAt.xMm, tipAt.yMm, tipAt.aboveMm, palmAbove?.let { "%.0f".format(it) } ?: "-")
+        fun onFace(p: DoubleArray) = FingerCursor.onFaceAll(listOf(worldToHead.apply(p)), onPuck.faceToHead).single()
+        val all = fingertips.handsInWorld().joinToString { h ->
+            val tipAt = h.tip?.let(::onFace) ?: return@joinToString "人差し指 -" + (h.thumb?.let(::onFace)?.let { " 親指 x %.0f y %.0f 高さ %.0f".format(it.xMm, it.yMm, it.aboveMm) } ?: "")
+            val palmAbove = h.palm?.let { FingerCursor.onFaceAll(listOf(worldToHead.apply(it)), onPuck.faceToHead, 0.0).single().aboveMm }
+            val thumb = h.thumb?.let(::onFace)?.let { " 親指 x %.0f y %.0f 高さ %.0f".format(it.xMm, it.yMm, it.aboveMm) } ?: ""
+            "x %.0f y %.0f 高さ %.0f 手のひら %s%s".format(tipAt.xMm, tipAt.yMm, tipAt.aboveMm, palmAbove?.let { "%.0f".format(it) } ?: "-", thumb)
         }
         log("指のカーソル：${if (at != null) "出す" else "出さない"}（指先 mm：$all）")
     }
