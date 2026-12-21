@@ -9,6 +9,14 @@ import org.junit.Test
 class MazeTest {
 
     @Test
+    fun `the wide maze for the puck held sideways reaches every cell`() {
+        repeat(20) { seed ->
+            val maze = Maze.generate(width = 13, height = 5, seed = seed)
+            assertEquals(13 * 5, maze.reachableCellCount())
+        }
+    }
+
+    @Test
     fun `every cell is reachable from the start`() {
         val maze = Maze.generate(width = 7, height = 15, seed = 1)
         assertEquals(7 * 15, maze.reachableCellCount())

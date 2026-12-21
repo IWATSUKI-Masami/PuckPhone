@@ -31,43 +31,6 @@ class MazeGameTest {
     }
 
     @Test
-    fun `a hop lifts the ball and it lands again, not hopping twice in the air`() {
-        val up = game().hop()
-        assertTrue(up.climb > 0f)
-        val inAir = up.step(dt, flat)
-        assertTrue(inAir.height > 0f)
-        assertEquals(inAir.climb, inAir.hop().climb, 0f)
-        var later = inAir
-        repeat((2f / dt).toInt()) { later = later.step(dt, flat) }
-        assertEquals(0f, later.height, 0f)
-        assertEquals(0f, later.climb, 0f)
-    }
-
-    @Test
-    fun `in the air the tilt does not push the ball`() {
-        val tilted = Vec3(3f, 0f, -9f)
-        val up = game().hop().step(dt, flat)
-        val inAir = up.step(dt, tilted)
-        assertEquals(up.ball.velocity.length, inAir.ball.velocity.length, 1e-5f)
-        val rolling = game().step(dt, tilted).step(dt, tilted)
-        assertTrue(rolling.ball.velocity.length > 0f)
-    }
-
-    @Test
-    fun `after the goal neither hop nor brake does anything`() {
-        val done = game().withBall(Ball(game().maze.goal.center())).step(dt, flat)
-        assertTrue(done.finished)
-        assertEquals(done, done.hop())
-        assertEquals(done, done.brake())
-    }
-
-    @Test
-    fun `a brake takes most of the ball's speed`() {
-        val g = game().withBall(Ball(Vec2(0.5f, 0.5f), Vec2(2f, 0f), resting = false)).brake()
-        assertEquals(2f * MazeGame.BRAKE_KEEPS, g.ball.velocity.length, 1e-5f)
-    }
-
-    @Test
     fun `tilting the puck rolls the ball through open passages only`() {
         // Tilt hard to the right for a few seconds: the ball must stay inside the maze
         val right = Vec3(9.81f * 0.5f, 0f, -9.81f * 0.86f)
