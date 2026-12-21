@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     /** The guide in the main window while aligning by finger. */
     private lateinit var alignGuide: TouchGuideView
     private val fingertips by lazy { Fingertips(this, ::log) }
-    private val manualAlign by lazy { ManualAlign(this, follower, { fingerAlign.isRunning }, ::log, ::recalibrate) }
+    private val manualAlign by lazy { ManualAlign(this, follower, { fingerAlign.isRunning }, ::log) }
     private val fingerAlign by lazy { FingerAlign(this, follower, fingertips, ::showAlignGuide, ::log, ::recalibrate) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
