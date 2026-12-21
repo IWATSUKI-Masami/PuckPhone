@@ -54,7 +54,7 @@ class PhoneScreenView(
     private var loggedScrolls = 0
 
     init {
-        setBackgroundColor(Color.argb(255, 40, 40, 48))
+        setBackgroundColor(EMPTY_SCREEN)
         addView(surface, LayoutParams(widthPx, heightPx))
         addView(guide, LayoutParams(widthPx, heightPx))
         // Over the guide too: where the pad puts the pointer shows while the targets are touched

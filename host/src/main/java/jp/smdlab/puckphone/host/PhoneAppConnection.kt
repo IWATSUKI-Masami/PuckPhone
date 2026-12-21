@@ -18,6 +18,9 @@ import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.SurfaceView
 import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
 
+/** A screen's panel with no app drawn in it: dark, to show where it is. */
+val EMPTY_SCREEN: Int = android.graphics.Color.argb(255, 40, 40, 48)
+
 /**
  * The host's side of the PuckPhone protocol: binds one of the installed PuckPhone apps, asks it to
  * draw into the puck screen's SurfaceView (and the space panel's, if the app has a space screen)
@@ -203,6 +206,8 @@ class PhoneAppConnection(
         slot.shownPackage?.release()
         slot.shownPackage = pkg
         slot.isShown = true
+        // The app draws the whole screen: no dark panel around or behind it
+        (target.parent as? android.view.View)?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         log("app: role ${slot.role} shown")
         // A newly shown app learns how far the cover is open
         if (slot.role == P.ROLE_PUCK) openingDeg?.let(::sendFold)
@@ -213,6 +218,7 @@ class PhoneAppConnection(
         slot.shownPackage?.release()
         slot.shownPackage = null
         slot.isShown = false
+        (slot.surface?.parent as? android.view.View)?.setBackgroundColor(EMPTY_SCREEN)
         slot.requestedSize = null
         slot.generation = ++generations
     }

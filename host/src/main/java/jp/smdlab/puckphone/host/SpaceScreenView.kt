@@ -21,7 +21,7 @@ class SpaceScreenView(
     private val surface = SurfaceView(context)
 
     init {
-        setBackgroundColor(Color.argb(255, 40, 40, 48))
+        setBackgroundColor(EMPTY_SCREEN)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
