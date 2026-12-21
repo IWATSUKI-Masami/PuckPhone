@@ -12,6 +12,38 @@ class FolioTest {
     private val gap = 0.012f
     private val hinge = -puck / 2 - gap
 
+    /** A film turned [deg] about the y axis (the hinge's direction). */
+    private fun turned(deg: Double): Rigid {
+        val a = Math.toRadians(deg)
+        val c = kotlin.math.cos(a)
+        val s = kotlin.math.sin(a)
+        return Rigid(doubleArrayOf(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c), doubleArrayOf(0.0, 0.0, 0.3))
+    }
+
+    @Test
+    fun `the cover's film against the puck's gives the opening angle`() {
+        assertEquals(180f, Folio.openingDeg(turned(0.0), turned(0.0)), 1e-3f)
+        assertEquals(90f, Folio.openingDeg(turned(0.0), turned(90.0)), 1e-3f)
+        assertEquals(120f, Folio.openingDeg(turned(20.0), turned(-40.0)), 1e-3f)
+        assertEquals(0f, Folio.openingDeg(turned(0.0), turned(180.0)), 1e-3f)
+    }
+
+    @Test
+    fun `seen, the cover's angle is followed smoothly, and the button's target moves with it`() {
+        val dial = Folio.Dial()
+        repeat(30) { dial.follow(100f) }
+        assertEquals(100f, dial.openingDeg, 0.2f)
+        assertEquals(dial.openingDeg, dial.targetDeg, 0f)
+        assertFalse(dial.advance(0.1f))
+    }
+
+    @Test
+    fun `after the cover was seen, the button goes on from the stop nearest it`() {
+        val dial = Folio.Dial()
+        repeat(30) { dial.follow(95f) }
+        assertEquals(30f, dial.next(), 0f) // 90 is nearest, so next is 30
+    }
+
     @Test
     fun `opened flat, the cover lies beside the puck, facing the same way`() {
         val pose = Folio.coverPose(180f, puck, cover, gap)

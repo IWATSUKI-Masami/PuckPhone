@@ -30,13 +30,22 @@ object PuckFilm {
     /** The back film (2 x 4 of 24 mm): held toward the eyes, the screen lies on the back face instead. */
     val BACK = Tiling(columns = 2, rows = 4, sizeMm = 24.0, firstId = 80, faceWidthMm = BACK_WIDTH_MM)
     val TILINGS = listOf(MAIN, MANY, BACK)
+    /**
+     * A folio case's cover, inside (2 x 4 of 24 mm, tools/make_puck_film.py folio): not the puck's, so not in
+     * [TILINGS]; its pose against the puck's gives the opening angle.
+     */
+    val COVER = Tiling(columns = 2, rows = 4, sizeMm = 24.0, firstId = 88, faceWidthMm = BACK_WIDTH_MM)
 
     /**
      * The marker [id]'s four corners on the face, in ArUco's order (top left, top right, bottom right,
      * bottom left), each as (x, y) mm, from the centre of the face it is on; null for an id on no film of the puck.
      */
-    fun corners(id: Int): List<Pair<Double, Double>>? {
-        val tiling = tilingOf(id) ?: return null
+    fun corners(id: Int): List<Pair<Double, Double>>? = tilingOf(id)?.let { cornersOn(it, id) }
+
+    /** As [corners], for the folio cover's markers, from the cover film's centre. */
+    fun coverCorners(id: Int): List<Pair<Double, Double>>? = if (id in COVER.ids) cornersOn(COVER, id) else null
+
+    private fun cornersOn(tiling: Tiling, id: Int): List<Pair<Double, Double>> {
         val index = id - tiling.firstId
         val row = index / tiling.columns
         val column = index % tiling.columns

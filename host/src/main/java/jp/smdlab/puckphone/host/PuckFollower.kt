@@ -37,6 +37,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val faceWidthM: Float,
         val markers: Int,
         val uptimeMs: Long,
+        /** A folio cover's opening angle, when its film was seen with the puck's (null: not seen). */
+        val coverOpeningDeg: Float? = null,
     )
 
     private val latestSeen = AtomicReference<OnPuck?>(null)
@@ -180,14 +182,16 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             val faceToHead = cameraToHead * found.faceToCamera
             val panelToHead = faceToHead * PANEL_TO_FACE
             val panelToWorld = headToWorld * panelToHead
-            latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis()))
+            val opening = found.coverToCamera?.let { Folio.openingDeg(found.faceToCamera, it) }
+            latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis(), opening))
         }
         val now = SystemClock.uptimeMillis()
         if (now - lastLogMs >= LOG_EVERY_MS) {
             lastLogMs = now
             val z = found?.faceToCamera?.translation?.get(2)
             log("追跡：%d/%d フレームで見つけた%s%s（いま見えるマーカー %s）".format(foundFrames, frames,
-                found?.let { "、マーカー ${it.markers} 個、距離 %.0f mm、誤差 %.1f px".format((z ?: 0.0) * MM_PER_M, it.rmsPx) } ?: "",
+                found?.let { "、マーカー ${it.markers} 個、距離 %.0f mm、誤差 %.1f px".format((z ?: 0.0) * MM_PER_M, it.rmsPx) +
+                    (it.coverToCamera?.let { cover -> "、表紙 %.0f°".format(Folio.openingDeg(it.faceToCamera, cover)) } ?: "") } ?: "",
                 if (headToWorld == null) "（頭の位置が取れていない）" else "", t.lastIds))
             frames = 0
             foundFrames = 0

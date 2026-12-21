@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     private var coverSize: Pair<Int, Int>? = null
     private val fold = Folio.Dial()
     private var lastFoldNanos = 0L
+    /** The last tracking frame looked at for the cover (uptime), so each frame counts once. */
+    private var lastCoverSeenMs = 0L
     private var sentOpeningDeg = Float.NaN
     private var embeddedPanel: ActivityPanelEntity? = null
     /** Test 2 of the device test (the panel moved every frame); off, as the pointer now presses on the puck screen. */
@@ -336,7 +338,13 @@ class MainActivity : ComponentActivity() {
     private fun foldCover(frameTimeNanos: Long) {
         val seconds = if (lastFoldNanos == 0L) 0f else (frameTimeNanos - lastFoldNanos) / 1e9f
         lastFoldNanos = frameTimeNanos
-        if (fold.advance(seconds) || sentOpeningDeg.isNaN()) placeCover()
+        // The cover's film in view: its real angle; else it stays, and the Fold button moves it
+        val seen = follower.latest()?.takeIf { it.uptimeMs != lastCoverSeenMs }?.let { onPuck ->
+            lastCoverSeenMs = onPuck.uptimeMs
+            onPuck.coverOpeningDeg
+        }
+        val moved = if (seen != null) fold.follow(seen) else fold.advance(seconds)
+        if (moved || sentOpeningDeg.isNaN()) placeCover()
     }
 
     private fun placeCover() {

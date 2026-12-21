@@ -43,6 +43,19 @@ object Folio {
         return floatArrayOf(0f, sin(half).toFloat(), 0f, cos(half).toFloat())
     }
 
+    /**
+     * The opening angle from the poses of the puck's face film and the cover's inside film (in any one frame):
+     * 180 less the angle between their normals, so 180 opened flat (both face up), 0 closed (facing each other).
+     * Unsigned: a cover bent back past flat reads as less than 180, as a cover the other side of flat would.
+     */
+    fun openingDeg(faceToX: Rigid, coverToX: Rigid): Float {
+        // Each film's z axis, the rotation's third column
+        val f = doubleArrayOf(faceToX.rotation[2], faceToX.rotation[5], faceToX.rotation[8])
+        val c = doubleArrayOf(coverToX.rotation[2], coverToX.rotation[5], coverToX.rotation[8])
+        val cos = (f[0] * c[0] + f[1] * c[1] + f[2] * c[2]).coerceIn(-1.0, 1.0)
+        return (180.0 - Math.toDegrees(kotlin.math.acos(cos))).toFloat()
+    }
+
     /** Below this the cover is (nearly) closed over the puck: its screen is not shown. */
     const val SHOWN_FROM_DEG = 15f
 
@@ -64,6 +77,17 @@ object Folio {
             return targetDeg
         }
 
+        /** The cover seen at [deg]: the angle follows it (a little smoothed against the tracking's shake). */
+        fun follow(deg: Float): Boolean {
+            val next = openingDeg + (deg.coerceIn(0f, 180f) - openingDeg) * FOLLOW_PART
+            if (abs(next - openingDeg) < 0.05f) return false
+            openingDeg = next
+            targetDeg = next
+            // The button then goes on from the stop nearest the cover
+            stop = STOPS.indices.minByOrNull { abs(STOPS[it] - next) } ?: stop
+            return true
+        }
+
         /** Moves toward the target for [seconds]; true when the angle changed. */
         fun advance(seconds: Float): Boolean {
             val left = targetDeg - openingDeg
@@ -76,6 +100,8 @@ object Folio {
 
     val STOPS = floatArrayOf(180f, 120f, 90f, 30f, 0f)
     const val SPEED_DEG_PER_S = 120f
+    /** Each sighting of the cover moves the angle this part of the way to it. */
+    const val FOLLOW_PART = 0.4f
     /** A long pause (the activity was in the background) does not jump the cover. */
     private const val MAX_STEP_S = 0.1f
 }
