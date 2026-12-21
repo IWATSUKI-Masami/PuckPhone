@@ -387,6 +387,43 @@ class PhoneScreenView(
         return true
     }
 
+    /** A pad press that reached another window was taken here, from its down: its other events are taken too. */
+    private var tookPressElsewhere = false
+
+    /**
+     * The pad's scroll or press that reached another of this app's windows (the main window), as the pad's pointer
+     * moved there: while the finger cursor is shown it is meant for the puck screen. A scroll swipes from the cursor
+     * and a press is a [fingerTap] there (the press's other events are dropped). True when taken (the other window
+     * is to ignore it); hovering always stays with that window.
+     */
+    fun takePadFromElsewhere(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (tookPressElsewhere && event.source and InputDevice.SOURCE_CLASS_POINTER != 0 && action != MotionEvent.ACTION_SCROLL &&
+            action != MotionEvent.ACTION_HOVER_MOVE && action != MotionEvent.ACTION_HOVER_ENTER && action != MotionEvent.ACTION_HOVER_EXIT
+        ) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) tookPressElsewhere = false
+            return true
+        }
+        val cursor = fingerCursor
+        if (cursor == null || guiding || !isPadFinger(event)) return false
+        when (action) {
+            MotionEvent.ACTION_SCROLL -> {
+                logPointer("elsewhere", event)
+                // In this view's pixels, at the cursor: the other window's place means nothing here
+                val here = MotionEvent.obtain(event).apply { setLocation(cursor.first, cursor.second) }
+                onScroll(here)
+                here.recycle()
+            }
+            MotionEvent.ACTION_DOWN -> {
+                logPointer("elsewhere", event)
+                tookPressElsewhere = true
+                if (isPrimaryPress(event) && slideDownTime == 0L) fingerTap()
+            }
+            else -> return false
+        }
+        return true
+    }
+
     /** Every finger put down or lifted for the app, to match with what the app did. */
     private fun logPress(kind: String, action: Int, x: Float, y: Float) {
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return

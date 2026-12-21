@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
@@ -151,6 +152,13 @@ class MainActivity : ComponentActivity() {
         // The lifecycle reads RESUMED only once onResume has returned
         window.decorView.post { startFollowing() }
     }
+
+    /** The pad's scrolls and presses landing on the main window go to the puck screen while the finger is on it. */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        phone.takePadFromElsewhere(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        phone.takePadFromElsewhere(event) || super.dispatchTouchEvent(event)
 
     override fun onPause() {
         fingerAlign.stop()
