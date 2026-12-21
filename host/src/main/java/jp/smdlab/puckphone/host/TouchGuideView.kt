@@ -33,9 +33,18 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val placing: Boolean = false,
         /** The trackpad feels the finger on the film: the next target's ring turns green. */
         val touching: Boolean = false,
+        /** Only showing the film (the pad's check): no target is to be touched, and nothing is done. */
+        val probing: Boolean = false,
     )
 
     var guide: Guide? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** Where the pad's pointer is on this view (px), shown as a bright cross; null: not shown. */
+    var pointer: Pair<Float, Float>? = null
         set(value) {
             field = value
             invalidate()
@@ -55,10 +64,18 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         canvas.drawColor(COVER)
         val scale = width / PuckFilm.FACE_WIDTH_MM.toFloat()
         drawNextOnPuck(canvas, g, width / 2f, height / 2f, scale)
+        pointer?.let { (x, y) ->
+            stroke.color = Color.WHITE
+            stroke.strokeWidth = ON_PUCK_LINE_MM * 2 * scale
+            canvas.drawCircle(x, y, ON_PUCK_RING_MM * scale, stroke)
+            canvas.drawLine(x - ON_PUCK_RING_MM * 2 * scale, y, x + ON_PUCK_RING_MM * 2 * scale, y, stroke)
+            canvas.drawLine(x, y - ON_PUCK_RING_MM * 2 * scale, x, y + ON_PUCK_RING_MM * 2 * scale, stroke)
+        }
         text.color = Color.WHITE
         text.textSize = ON_PUCK_TEXT_PX
         text.textAlign = Paint.Align.CENTER
         val title = when {
+            g.probing -> "パッドの確認"
             g.next >= g.targetsMm.size -> "おわり"
             g.placing -> "枠に合わせる"
             else -> "${g.round + 1}-${g.next + 1}"

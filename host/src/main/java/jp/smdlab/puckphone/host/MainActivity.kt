@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
@@ -74,16 +75,20 @@ class MainActivity : ComponentActivity() {
     private val follower by lazy { PuckFollower(this, ::log) }
     /** Whether the puck screen follows the real puck (the "Follow puck" button). */
     private var following = true
+    /** When the hand tracking last saw a fingertip over the puck's face (uptime). */
+    private var fingerSeenMs = Long.MIN_VALUE / 2
     /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
     private var capturingForGuide = false
     /** The guide in the main window while aligning by finger. */
     private lateinit var alignGuide: TouchGuideView
-    private val fingerAlign by lazy { FingerAlign(this, follower, ::showAlignGuide, ::log, ::recalibrate) }
+    private val fingertips by lazy { Fingertips(this, ::log) }
+    private val fingerAlign by lazy { FingerAlign(this, follower, fingertips, ::showAlignGuide, ::log, ::recalibrate) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             fingerAlign.onFrame()
             placePhonePanel(frameTimeNanos)
+            pointFingerCursor()
             flySpacePanel(frameTimeNanos)
             foldCover(frameTimeNanos)
             Choreographer.getInstance().postFrameCallback(this)
@@ -121,14 +126,16 @@ class MainActivity : ComponentActivity() {
     /** Starts following the real puck, when on and everything it needs is there. */
     private fun startFollowing() {
         val s = session ?: return
-        if (!following || follower.isRunning) return
+        if (!following || (follower.isRunning && fingertips.isRunning)) return
         // Only while in front: a start from a late session or a permission answer would keep the camera in the background
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             return log("追跡：まだ前面にない（${lifecycle.currentState}）ので、前面に来たら始める")
         }
         val missing = FOLLOW_PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) return log("追跡：許可が無いので始めない：$missing")
-        follower.start(s)
+        if (!follower.isRunning) follower.start(s)
+        // The puck screen's cursor goes where the hand tracking sees the fingertip
+        fingertips.start(s)
     }
 
     override fun onResume() {
@@ -142,6 +149,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         fingerAlign.stop()
         follower.stop()
+        fingertips.stop()
         tilt.stop()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onPause()
@@ -254,6 +262,26 @@ class MainActivity : ComponentActivity() {
         val shown = panel.size.width
         if (shown > 0f) panel.setScale(onPuck.faceWidthM / shown)
         return true
+    }
+
+    /**
+     * The puck screen's cursor where the hand tracking sees a fingertip over the puck's face (the trackpad moves its
+     * pointer only by how far the finger slides); none while aligning or with no fingertip near the face.
+     */
+    private fun pointFingerCursor() {
+        val onPuck = follower.latest()
+        val at = if (onPuck == null || !following || alignGuide.guide != null) null else {
+            val worldToHead = onPuck.headToWorld.inverse()
+            FingerCursor.onFace(fingertips.inWorld().map(worldToHead::apply), onPuck.faceToHead)
+        }
+        val now = SystemClock.uptimeMillis()
+        if (at != null) {
+            fingerSeenMs = now
+            phone.fingerCursor = FingerCursor.toPx(at, PHONE_WIDTH_PX, PHONE_HEIGHT_PX)
+        } else if (now - fingerSeenMs > FINGER_KEPT_MS || alignGuide.guide != null) {
+            // A frame or two without the fingertip (hidden by the hand) keeps the cursor where it was
+            phone.fingerCursor = null
+        }
     }
 
     /** Opens or closes the cover toward the dial's stop, and tells the app how far it is open. */
@@ -449,10 +477,11 @@ class MainActivity : ComponentActivity() {
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
             addView(button("Follow puck") {
                 following = !following
-                if (following) startFollowing() else { fingerAlign.stop(); follower.stop() }
+                if (following) startFollowing() else { fingerAlign.stop(); follower.stop(); fingertips.stop() }
                 log("follow puck: $following")
             })
             addView(button("Align by finger") { toggleFingerAlign() })
+            addView(button("Pad map") { togglePadMap() })
             addView(button("Clear align") {
                 fingerAlign.stop()
                 FingerAlign.saveFit(this@MainActivity, CameraCalibration.isGenericStart(this@MainActivity), null)
@@ -479,6 +508,21 @@ class MainActivity : ComponentActivity() {
         val s = session ?: return log("指で合わせる：セッションがまだ無い")
         if (!following) return log("指で合わせる：Follow puck をオンにする")
         fingerAlign.start(s)
+    }
+
+    /**
+     * Shows the puck screen black, the film's crosses seen through it, with the pad's pointer on top and nothing
+     * taken: where the pointer lands as each cross is touched shows how the pad maps onto the screen.
+     */
+    private fun togglePadMap() {
+        if (fingerAlign.isRunning) return log("パッドの確認：指で合わせているあいだはできない")
+        if (alignGuide.guide != null) {
+            showAlignGuide(null)
+            return log("パッドの確認：やめた")
+        }
+        val targets = PuckFilm.TOUCH_POINT_IDS.mapNotNull { PuckFilm.centre(it) }
+        showAlignGuide(TouchGuideView.Guide(targets, next = targets.size, note = "十字を順に触って、白い印の位置を見る", probing = true))
+        log("パッドの確認：十字 1〜5 を順に触る。もう一度押すとやめる")
     }
 
     /** The aligning guide on the puck screen and in the main window; null hides both. */
@@ -513,6 +557,8 @@ class MainActivity : ComponentActivity() {
         private const val BESIDE_GAP_M = 0.05f
 
         // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
+        /** The finger cursor stays this long after the fingertip is lost. */
+        private const val FINGER_KEPT_MS = 300L
         const val PHONE_WIDTH_PX = 540
         const val PHONE_HEIGHT_PX = 1220
         private const val PHONE_WIDTH_M = 0.116f

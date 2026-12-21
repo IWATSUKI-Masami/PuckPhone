@@ -4,17 +4,9 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.xr.arcore.Hand
-import androidx.xr.arcore.HandJointType
-import androidx.xr.arcore.TrackingState
-import androidx.xr.runtime.HandTrackingMode
 import androidx.xr.runtime.Session
-import androidx.xr.runtime.SessionConfigureSuccess
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 /**
@@ -30,6 +22,8 @@ import kotlin.math.sqrt
 class FingerAlign(
     private val activity: ComponentActivity,
     private val follower: PuckFollower,
+    /** The hand tracking's fingertips (kept on by the activity for the puck screen's cursor too). */
+    private val fingertips: Fingertips,
     private val show: (TouchGuideView.Guide?) -> Unit,
     private val log: (String) -> Unit,
     /** A new calibration was saved: the tracking is to read it again. */
@@ -38,9 +32,6 @@ class FingerAlign(
     private val targetsMm = PuckFilm.TOUCH_POINT_IDS.map { checkNotNull(PuckFilm.centre(it)) { "touch point $it is on no film" } }
     private var touch: FingerTouch? = null
     private var session: Session? = null
-    private val handJobs = ArrayList<Job>()
-    /** Each hand's index fingertip in the world (perception space), while tracked. */
-    private val tips = listOf(AtomicReference<DoubleArray?>(null), AtomicReference<DoubleArray?>(null))
     private var lastLogMs = 0L
     /** All touches taken and the fit done: the guide stays up a moment, nothing more is taken. */
     private var finished = false
@@ -68,23 +59,8 @@ class FingerAlign(
             log("指で合わせる：追跡がまだ始まっていない（少し待って押し直す）")
             return false
         }
-        if (activity.checkSelfPermission(HAND_TRACKING) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            log("指で合わせる：手の追跡の許可が無い（adb shell pm grant jp.smdlab.puckphone.host $HAND_TRACKING）")
-            return false
-        }
-        val configured = runCatching { s.configure(s.config.copy(handTracking = HandTrackingMode.BOTH)) }
-            .getOrElse { e -> log("指で合わせる：手の追跡を設定できない: $e"); return false }
-        if (configured !is SessionConfigureSuccess) {
-            log("指で合わせる：手の追跡を設定できない: $configured")
-            return false
-        }
+        if (!fingertips.start(s)) return false
         session = s
-        listOf(Hand.left(s), Hand.right(s)).forEachIndexed { i, hand -> if (hand != null) handJobs += followTip(hand, tips[i]) }
-        if (handJobs.isEmpty()) {
-            log("指で合わせる：手の追跡が無い")
-            stop()
-            return false
-        }
         finished = false
         padFeltMs = Long.MIN_VALUE / 2
         feltCount = 0
@@ -97,10 +73,6 @@ class FingerAlign(
     }
 
     fun stop() {
-        handJobs.forEach { it.cancel() }
-        handJobs.clear()
-        tips.forEach { it.set(null) }
-        session?.let { s -> runCatching { s.configure(s.config.copy(handTracking = HandTrackingMode.DISABLED)) } }
         session = null
         if (touch != null && !finished) log("指で合わせる：やめた")
         touch = null
@@ -112,21 +84,6 @@ class FingerAlign(
         frame?.close()
         frame = null
         show(null)
-    }
-
-    private fun followTip(hand: Hand, into: AtomicReference<DoubleArray?>): Job = activity.lifecycleScope.launch {
-        try {
-            hand.state.collect { state ->
-                val pose = if (state.trackingState == TrackingState.TRACKING) state.handJoints[HandJointType.INDEX_TIP] else null
-                val t = pose?.translation
-                into.set(t?.let { doubleArrayOf(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }?.takeIf { p -> p.all { it.isFinite() } })
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("指で合わせる：手の追跡が止まった: $e")
-            into.set(null)
-        }
     }
 
     /** Every frame while running. */
@@ -163,8 +120,8 @@ class FingerAlign(
             return
         }
         val worldToHead = onPuck.headToWorld.inverse()
-        val fingertips = tips.mapNotNull { it.get()?.let(worldToHead::apply) }
-        when (val step = t.sample(now, onPuck.faceToHead, fingertips)) {
+        val tips = fingertips.inWorld().map(worldToHead::apply)
+        when (val step = t.sample(now, onPuck.faceToHead, tips)) {
             is FingerTouch.Step.Waiting -> {
                 val note = when {
                     step.distanceM == null -> "指が見えない：手をグラスの前に"
