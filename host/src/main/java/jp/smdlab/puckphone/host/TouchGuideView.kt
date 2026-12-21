@@ -51,7 +51,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
 
     /** On the puck screen: the view is the face, so mm map to px by its width. */
     private fun drawOnPuck(canvas: Canvas, g: Guide) {
-        canvas.drawColor(DIM)
+        canvas.drawColor(COVER)
         val scale = width / PuckFilm.FACE_WIDTH_MM.toFloat()
         drawTargets(canvas, g, width / 2f, height / 2f, scale)
         text.color = Color.WHITE
@@ -215,7 +215,11 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
     }
 
     private companion object {
-        val DIM = Color.argb(150, 0, 0, 0)
+        /**
+         * Over the app on the puck screen while aligning: opaque, so the app is hidden, and black, which the glasses
+         * show as nothing, so the real film and its crosses are seen through it with only the guide's marks on them.
+         */
+        val COVER = Color.BLACK
         val FILM = Color.rgb(45, 45, 52)
         val PUCK = Color.rgb(120, 120, 128)
         val DONE = Color.rgb(60, 200, 90)
