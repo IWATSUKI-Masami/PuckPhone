@@ -10,22 +10,21 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The guide while aligning by finger: the film's targets, the one to touch next with a finger drawn on it the way
- * to lay the real one (nail tip on the cross, pointing to TOP), and how far through the hold it is.
- * On the puck screen ([detailed] false) it covers the face as the film does, so the marks lie on the printed ones;
- * in the main window ([detailed] true) the face is drawn small, with a side view of the finger, where and how to hold the
- * puck in view ([PuckPlace]), and the steps in words.
+ * The guide while aligning by finger: the film's targets and the one to touch next.
+ * On the puck screen ([detailed] false) it covers the face as the film does and draws only a ring around the next
+ * target, wider than the printed one, so the real cross stays in sight; in the main window ([detailed] true) the face
+ * is drawn small with every target, with a side view of the finger, where and how to hold the puck in view
+ * ([PuckPlace]), and the steps in words.
  */
 class TouchGuideView(context: Context, private val detailed: Boolean) : View(context) {
 
     /**
      * The targets in mm from the face's centre (x right, y down), the one to touch ([targetsMm]'s size when done),
-     * the hold (0 to 1), a status line, and the round (from 0) of [rounds] with where to hold the puck for it.
+     * a status line, and the round (from 0) of [rounds] with where to hold the puck for it.
      */
     data class Guide(
         val targetsMm: List<Pair<Double, Double>>,
         val next: Int,
-        val held: Float,
         val note: String,
         val round: Int = 0,
         val rounds: Int = 1,
@@ -53,7 +52,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
     private fun drawOnPuck(canvas: Canvas, g: Guide) {
         canvas.drawColor(COVER)
         val scale = width / PuckFilm.FACE_WIDTH_MM.toFloat()
-        drawTargets(canvas, g, width / 2f, height / 2f, scale)
+        drawNextOnPuck(canvas, g, width / 2f, height / 2f, scale)
         text.color = Color.WHITE
         text.textSize = ON_PUCK_TEXT_PX
         text.textAlign = Paint.Align.CENTER
@@ -62,7 +61,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
             g.placing -> "枠に合わせる"
             else -> "${g.round + 1}-${g.next + 1}"
         }
-        // Between the top targets and the middle one, clear of the drawn finger
+        // Between the top targets and the middle one
         canvas.drawText(title, width / 2f, height * TITLE_AT, text)
     }
 
@@ -93,12 +92,32 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         drawWords(canvas, g, left, height * SIDE_VIEW_BOTTOM + pad)
     }
 
+    /**
+     * On the puck: only the next target, a thin ring outside the printed one and its number beside it, so nothing is
+     * drawn over the real cross (none while the puck is held to the frame).
+     */
+    private fun drawNextOnPuck(canvas: Canvas, g: Guide, cx: Float, cy: Float, scale: Float) {
+        if (g.placing) return
+        val (xMm, yMm) = g.targetsMm.getOrNull(g.next) ?: return
+        val x = cx + xMm.toFloat() * scale
+        val y = cy + yMm.toFloat() * scale
+        val r = ON_PUCK_RING_MM * scale
+        stroke.color = NEXT
+        stroke.strokeWidth = ON_PUCK_LINE_MM * scale
+        canvas.drawCircle(x, y, r, stroke)
+        text.color = NEXT
+        // Toward the face's middle, where there is room (the targets at the edges have none outside)
+        text.textAlign = if (xMm > 0) Paint.Align.RIGHT else Paint.Align.LEFT
+        text.textSize = NUMBER_MM * scale
+        val side = if (xMm > 0) -1f else 1f
+        canvas.drawText("${g.next + 1}", x + side * (r + 1.5f * scale), y + NUMBER_MM * 0.35f * scale, text)
+    }
+
+    /** In the main window: every target, done ones filled, the next one with its cross. */
     private fun drawTargets(canvas: Canvas, g: Guide, cx: Float, cy: Float, scale: Float) {
         val r = TARGET_RADIUS_MM * scale
         // While the puck is held to the frame no target is to be touched yet
         val active = if (g.placing) -1 else g.next
-        // The finger first, so every target's ring and number stay on top of it
-        g.targetsMm.getOrNull(active)?.let { (xMm, yMm) -> drawFinger(canvas, cx + xMm.toFloat() * scale, cy + yMm.toFloat() * scale, scale) }
         g.targetsMm.forEachIndexed { i, (xMm, yMm) ->
             val x = cx + xMm.toFloat() * scale
             val y = cy + yMm.toFloat() * scale
@@ -114,12 +133,6 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
                 stroke.strokeWidth = 0.3f * scale
                 canvas.drawLine(x - r * 1.3f, y, x + r * 1.3f, y, stroke)
                 canvas.drawLine(x, y - r * 1.3f, x, y + r * 1.3f, stroke)
-                if (g.held > 0f) {
-                    stroke.color = DONE
-                    stroke.strokeWidth = 1.2f * scale
-                    val ring = r + 1.5f * scale
-                    canvas.drawArc(RectF(x - ring, y - ring, x + ring, y + ring), -90f, 360f * g.held, false, stroke)
-                }
             }
             if (i < g.next) {
                 fill.color = DONE
@@ -130,22 +143,6 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
             text.textSize = NUMBER_MM * scale
             canvas.drawText("${i + 1}", x - r - NUMBER_MM * 0.45f * scale, y - r * 0.6f, text)
         }
-    }
-
-    /**
-     * The finger laid toward TOP as the eyes see it, looking at the face: its tip (and nail) on the cross, the rest
-     * toward the bottom, its length shortened as a finger laid at [FINGER_ANGLE_DEG] looks.
-     */
-    private fun drawFinger(canvas: Canvas, x: Float, y: Float, scale: Float) {
-        val half = FINGER_WIDTH_MM / 2 * scale
-        fill.color = SKIN
-        canvas.drawRoundRect(RectF(x - half, y - NAIL_OVER_MM * scale, x + half, y + SEEN_FINGER_LENGTH_MM * scale), half, half, fill)
-        stroke.color = Color.WHITE
-        stroke.strokeWidth = 0.3f * scale
-        canvas.drawRoundRect(RectF(x - half, y - NAIL_OVER_MM * scale, x + half, y + SEEN_FINGER_LENGTH_MM * scale), half, half, stroke)
-        val nailHalf = NAIL_WIDTH_MM / 2 * scale
-        fill.color = NAIL
-        canvas.drawRoundRect(RectF(x - nailHalf, y - NAIL_OVER_MM * scale + scale, x + nailHalf, y + SEEN_NAIL_LENGTH_MM * scale), nailHalf, nailHalf, fill)
     }
 
     /** From the side: the puck, the film on it, and the finger laid at about 40° with its nail tip on the film. */
@@ -184,7 +181,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         text.color = Color.DKGRAY
         text.textSize = box.height() * 0.13f
         text.textAlign = Paint.Align.LEFT
-        canvas.drawText("◀ TOP", box.left, box.top + text.textSize, text)
+        canvas.drawText("横から見た指", box.left, box.top + text.textSize, text)
         canvas.drawText("約 ${FINGER_ANGLE_DEG.toInt()}°", touchX + box.width() * 0.2f, surfaceY - box.height() * 0.06f, text)
         text.textAlign = Paint.Align.CENTER
         canvas.drawText("爪の先", touchX, surfaceY + box.height() * 0.36f, text)
@@ -225,7 +222,6 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val DONE = Color.rgb(60, 200, 90)
         val NEXT = Color.rgb(255, 205, 0)
         val WAITING = Color.rgb(170, 170, 170)
-        val SKIN = Color.argb(130, 255, 190, 150)
         val SKIN_SOLID = Color.rgb(240, 180, 140)
         val NAIL = Color.rgb(255, 228, 220)
 
@@ -233,16 +229,10 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         const val TARGET_RADIUS_MM = 5f
         const val NUMBER_MM = 6f
         const val CORNER_MM = 6f
-        const val FINGER_WIDTH_MM = 15f
-        const val FINGER_LENGTH_MM = 50f
-        const val NAIL_WIDTH_MM = 9f
-        const val NAIL_LENGTH_MM = 9f
-        /** The finger's end reaches a little past the cross: the nail's tip touches it as the finger is laid. */
-        const val NAIL_OVER_MM = 1.5f
         const val FINGER_ANGLE_DEG = 40.0
-        private val FORESHORTENED = cos(Math.toRadians(FINGER_ANGLE_DEG)).toFloat()
-        val SEEN_FINGER_LENGTH_MM = FINGER_LENGTH_MM * FORESHORTENED
-        val SEEN_NAIL_LENGTH_MM = NAIL_LENGTH_MM * FORESHORTENED
+        /** On the puck: the next target's ring, outside the printed ring (5 mm) and its cross, and its line. */
+        const val ON_PUCK_RING_MM = 7.5f
+        const val ON_PUCK_LINE_MM = 0.5f
 
         // On the puck screen
         const val ON_PUCK_TEXT_PX = 64f
@@ -260,9 +250,9 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         )
         val STEPS = listOf(
             "1. パックを枠に合わせた場所のまま止める。頭も止める",
-            "2. もう片方の手の人差し指を、TOP に向けて約 40° に寝かせる",
-            "3. 爪の先を、黄色い十字（指の形の先）に軽く当てる。押さない",
-            "4. じっとすると緑の輪が一周して、次の印に進む",
+            "2. もう片方の手の人差し指を、触る手の側から横向きに約 40° に寝かせる",
+            "3. 爪の先を、黄色い輪の中の十字に当てて止め、その場で軽くタップする",
+            "4. 取れると、輪が次の印に移る（5 つとも同じ向きで触る）",
         )
     }
 }

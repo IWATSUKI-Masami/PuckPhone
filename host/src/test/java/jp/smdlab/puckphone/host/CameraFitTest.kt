@@ -20,13 +20,13 @@ class CameraFitTest {
     /** The camera as AuraCalib measured it: flipped to the head's axes, 2 cm up and 2 cm ahead. */
     private val measured = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0), doubleArrayOf(-0.007, 0.022, -0.023))
 
-    /** Five targets on a puck held at three places (25, 40 and 55 cm, turned, as FingerAlign asks), in the camera's axes. */
+    /** Five targets on a puck held at three places (30, 25 and 40 cm, turned, as FingerAlign asks), in the camera's axes. */
     private val seen: List<DoubleArray> = run {
         val targets = listOf(-0.0175 to -0.0525, 0.0175 to -0.0525, 0.0 to 0.0, -0.0175 to 0.0525, 0.0175 to 0.0525)
         val places = listOf(
-            turn(0.0, 0.0, 1.0, 0.0, doubleArrayOf(0.0, 0.05, 0.40)),
+            turn(0.0, 0.0, 1.0, 0.0, doubleArrayOf(0.0, 0.05, 0.30)),
             turn(25.0, 0.0, 1.0, 0.0, doubleArrayOf(-0.10, 0.04, 0.25)),
-            turn(25.0, 1.0, 0.0, 0.0, doubleArrayOf(0.15, 0.06, 0.55)),
+            turn(25.0, 1.0, 0.0, 0.0, doubleArrayOf(0.15, 0.06, 0.40)),
         )
         places.flatMap { p -> targets.map { (x, y) -> p.apply(doubleArrayOf(x, y, 0.0)) } }
     }
@@ -67,15 +67,19 @@ class CameraFitTest {
         assertTrue(rigid.rmsM > 3 * scaled.rmsM)
     }
 
+    /**
+     * Within reach (25 to 40 cm) the factor is told to about 4 % with the finger off by up to 4 mm; 25 to 55 cm told it
+     * to 2 %, but the far place was too far to touch. Only the model's lens is corrected by it.
+     */
     @Test
-    fun `with the finger's noise the scale is within two percent`() {
+    fun `with the finger's noise the scale is within four percent`() {
         val random = Random(7)
         val touched = seen.map { p ->
             measured.apply(p).let { q -> DoubleArray(3) { q[it] + random.nextDouble(-0.004, 0.004) } }
         }
         val tracked = seen.map { p -> measured.apply(doubleArrayOf(p[0], p[1], p[2] * 1.04)) }
         val fit = requireNotNull(CameraFit.fit(measured, tracked, touched, fitDepthScale = true))
-        assertEquals(1 / 1.04, fit.depthScale, 0.02)
+        assertEquals(1 / 1.04, fit.depthScale, 0.04)
     }
 
     @Test

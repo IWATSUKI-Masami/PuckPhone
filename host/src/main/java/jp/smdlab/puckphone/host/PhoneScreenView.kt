@@ -32,8 +32,10 @@ class PhoneScreenView(
     private val surface = SurfaceView(context)
     private val fingers = FingerOverlay(context)
     private val guide = TouchGuideView(context, detailed = false)
-    /** While aligning by finger: the guide covers the screen and the trackpad goes nowhere (a touch on the film is not a tap). */
+    /** While aligning by finger: the guide covers the screen and the trackpad's presses go to [onGuideTap], not the app. */
     private var guiding = false
+    /** A press on the trackpad while aligning by finger, at its time (uptime): the finger on the film tapped. */
+    var onGuideTap: ((Long) -> Unit)? = null
     private var loggedEvents = 0
     private var loggedPointer = 0
     private var pressing = false
@@ -67,7 +69,7 @@ class PhoneScreenView(
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
-        if (guiding) return true
+        if (guiding) return guideTap(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
             pressing = isPrimaryPress(event)
@@ -152,6 +154,12 @@ class PhoneScreenView(
         if ((g != null) != guiding) resetPointer()
         guiding = g != null
         guide.guide = g
+    }
+
+    /** While aligning: a press (a tap on the pad, or its click) is the finger's tap; nothing goes to the app. */
+    private fun guideTap(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onGuideTap?.invoke(event.eventTime)
+        return true
     }
 
     /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
@@ -242,7 +250,7 @@ class PhoneScreenView(
 
     /** Also used by the activity when the capture is taken by its own window. */
     fun onTrackpad(event: MotionEvent): Boolean {
-        if (guiding) return true
+        if (guiding) return guideTap(event)
         val xRange = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
         val yRange = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
         if (loggedEvents < LOG_EVENTS || event.actionMasked != MotionEvent.ACTION_MOVE) {
