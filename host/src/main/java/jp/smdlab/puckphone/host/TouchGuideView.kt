@@ -255,7 +255,7 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         )
         val STEPS = listOf(
             "1. 人差し指を、触る手の側から横向きに約 40° に寝かせる",
-            "2. 指の腹の先端を輪の中の十字に置く",
+            "2. パックを枠から外したまま、指の腹の先端を十字に置く",
             "3. 指を置いたまま、パックを空中の枠に合わせる（OK・緑）",
             "4. OK のまま 0.6 秒止めると取れて、輪が次の印に移る",
         )
