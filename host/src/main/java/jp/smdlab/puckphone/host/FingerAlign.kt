@@ -84,7 +84,8 @@ class FingerAlign(
         finished = false
         placed = false
         onFrameSinceMs = null
-        touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS)
+        val near = if (follower.calibration?.isCameraGeneric == true) FingerTouch.NEAR_GENERIC_M else FingerTouch.NEAR_M
+        touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS, firstNearM = near)
         frame = runCatching { AlignFrame(activity, s) }.getOrElse { e -> log("指で合わせる：枠を出せない: $e"); null }
         log("指で合わせる：パックを $ROUNDS か所に置き、それぞれで印 1〜5 を順に人差し指の爪の先で触る（いまのレンズ：${follower.calibration?.lensSource}、カメラの位置：${follower.calibration?.headSource}）")
         return true

@@ -20,9 +20,15 @@ class FingerTouch(
     private val fingerRadiusM: Double = FINGER_RADIUS_M,
     private val holdMs: Long = HOLD_MS,
     val rounds: Int = 1,
+    /**
+     * For a round's first target: a fingertip farther than this from it (as the tracking puts it) is not on it.
+     * The round's later targets are looked for where the touches before showed them to be, within [NEAR_M].
+     */
+    private val firstNearM: Double = NEAR_M,
 ) {
     init {
-        require(targetsOnFace.isNotEmpty() && rounds >= 1)
+        require(targetsOnFace.isNotEmpty() && rounds >= 1) { "needs targets and at least one round" }
+        require(firstNearM > 0.0) { "firstNearM must be positive: $firstNearM" }
     }
 
     /** What one frame did. */
@@ -46,6 +52,11 @@ class FingerTouch(
     private val tracked = ArrayList<DoubleArray>()
     private val touched = ArrayList<DoubleArray>()
     private val window = ArrayDeque<Sample>()
+    /**
+     * From where the tracking put the round's last target taken to where the finger was (head's axes); null at a
+     * round's start. The puck stays put through a round, so the next target is off by about as much.
+     */
+    private var roundOffset: DoubleArray? = null
     /** Since when the finger has been near the target without a break; null while it is not. */
     private var nearSinceMs: Long? = null
 
@@ -77,9 +88,13 @@ class FingerTouch(
         // The face's z points into the puck: the finger's surface point is the joint moved that way by the finger's radius
         val into = DoubleArray(3) { faceToHead.rotation[it * 3 + 2] }
         val onFilm = fingertips.map { tip -> DoubleArray(3) { tip[it] + into[it] * fingerRadiusM } }
-        val finger = onFilm.minByOrNull { PointFit.squaredDistance(it, shown) }
-        val distance = finger?.let { sqrt(PointFit.squaredDistance(it, shown)) }
-        if (finger == null || distance == null || distance > NEAR_M) {
+        // Where the finger should rest: the round's touches so far tell how far off the tracking puts the targets
+        val offset = roundOffset
+        val expected = if (offset == null) shown else DoubleArray(3) { shown[it] + offset[it] }
+        val near = if (offset == null) firstNearM else NEAR_M
+        val finger = onFilm.minByOrNull { PointFit.squaredDistance(it, expected) }
+        val distance = finger?.let { sqrt(PointFit.squaredDistance(it, expected)) }
+        if (finger == null || distance == null || distance > near) {
             nearSinceMs = null
             window.clear()
             return Step.Waiting(target, distance)
@@ -100,7 +115,9 @@ class FingerTouch(
         touched += fingerMean
         window.clear()
         nearSinceMs = null
-        return Step.Took(target, DoubleArray(3) { fingerMean[it] - trackedMean[it] })
+        val took = DoubleArray(3) { fingerMean[it] - trackedMean[it] }
+        roundOffset = if (next == 0) null else took
+        return Step.Took(target, took)
     }
 
     /** The rigid move from where the tracking put the targets to where the finger was (null until all are taken). */
@@ -128,6 +145,14 @@ class FingerTouch(
         const val HOLD_MS = 600L
         /** A fingertip farther than this from the target is not on it (the targets are 35 mm or more apart). */
         const val NEAR_M = 0.02
+        /**
+         * For a round's first target while the camera on the head is still a generic guess (the head's centre, about
+         * 3 cm from the camera): the tracking then puts the targets a few cm from where they are (what the touches are
+         * to find), so a finger on its target looked 17-40 mm off it on the device. The round's later targets are
+         * looked for within [NEAR_M] of where the first showed them to be, so a finger left on a target taken is not
+         * taken again for its neighbour 35 mm away.
+         */
+        const val NEAR_GENERIC_M = 0.05
         /** Still: every sample within this of the mean (the hand tracking shakes by a few mm). */
         const val STILL_M = 0.004
     }

@@ -35,6 +35,10 @@ class CameraCalibration(
     val baseFx: Double
         get() = fx / focalScale
 
+    /** The camera on the head is still [generic]'s guess (the head's centre), a few cm from the real one. */
+    val isCameraGeneric: Boolean
+        get() = isGenericStart && headSource == GENERIC_SOURCE
+
     val lensSource: String
         get() = (if (!isModelLens) "AuraCalib" else if (isGenericStart) GENERIC_SOURCE else "機種の既定値") + if (focalScale != 1.0) "、焦点距離 ×%.3f".format(focalScale) else ""
 

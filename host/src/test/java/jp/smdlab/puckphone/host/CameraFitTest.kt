@@ -161,6 +161,9 @@ class CameraFitTest {
         assertTrue(started.isGenericStart)
         assertArrayEquals(DoubleArray(3), started.cameraToHead.translation, 0.0)
         assertEquals("AuraCalib", started.lensSource)
+        assertTrue(started.isCameraGeneric)
+        assertFalse(started.withFit(measured, 1.0, "指で合わせた結果").isCameraGeneric)
+        assertTrue(CameraCalibration.generic().isCameraGeneric)
         // Without a measured lens, the lens is the generic one too (the model's is this very device's)
         val model = CameraCalibration(1280, 720, 870.21, 872.92, 632.72, 364.64, DoubleArray(5), measured,
             isModelLens = true, headSource = "model")

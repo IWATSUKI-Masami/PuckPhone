@@ -151,6 +151,38 @@ class FingerAlignTest {
         assertNull(touch.fit())
     }
 
+    /** Where the finger rests on [target], with the tracking off by [offM] along x (a generic camera position). */
+    private fun offBy(target: Int, offM: Double) = fingertip(target).let { doubleArrayOf(it[0] + offM, it[1], it[2]) }
+
+    /** Samples [tip] still for [ms]; how many targets were taken meanwhile. */
+    private fun rest(touch: FingerTouch, from: Long, ms: Long, tip: DoubleArray): Int {
+        var taken = 0
+        var time = from
+        while (time < from + ms) {
+            if (touch.sample(time, faceToHead, listOf(tip)) is FingerTouch.Step.Took) taken++
+            time += FRAME_MS
+        }
+        return taken
+    }
+
+    @Test
+    fun `from a generic camera position, a finger a few cm off as tracked is still taken`() {
+        val off = offBy(0, 0.03) // 30 mm: the camera off by about that
+        assertEquals(0, rest(FingerTouch(targets), 0, 2 * FingerTouch.HOLD_MS, off))
+        assertEquals(1, rest(FingerTouch(targets, firstNearM = FingerTouch.NEAR_GENERIC_M), 0, 2 * FingerTouch.HOLD_MS, off))
+    }
+
+    @Test
+    fun `a finger left on a target taken is not taken again for its neighbour`() {
+        val touch = FingerTouch(targets, firstNearM = FingerTouch.NEAR_GENERIC_M)
+        assertEquals(1, rest(touch, 0, 2 * FingerTouch.HOLD_MS, offBy(0, 0.03)))
+        // Still on the first target, long after: the second (35 mm away) is looked for 30 mm off, as the first was
+        assertEquals(0, rest(touch, 10_000, 5 * FingerTouch.HOLD_MS, offBy(0, 0.03)))
+        assertEquals(1, touch.next)
+        // On the second target, off as the first: taken
+        assertEquals(1, rest(touch, 20_000, 2 * FingerTouch.HOLD_MS, offBy(1, 0.03)))
+    }
+
     @Test
     fun `the hold builds up while the finger rests`() {
         val touch = FingerTouch(targets)
