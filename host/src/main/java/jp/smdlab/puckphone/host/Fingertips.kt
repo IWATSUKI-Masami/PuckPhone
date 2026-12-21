@@ -23,14 +23,18 @@ class Fingertips(
     private val log: (String) -> Unit,
 ) {
     private val jobs = ArrayList<Job>()
-    private val tips = listOf(AtomicReference<DoubleArray?>(null), AtomicReference<DoubleArray?>(null))
+    /** Each hand's (index fingertip, palm), read together so a frame never pairs one hand's old and new joints. */
+    private val hands = listOf(AtomicReference<Pair<DoubleArray, DoubleArray?>?>(null), AtomicReference<Pair<DoubleArray, DoubleArray?>?>(null))
     private var session: Session? = null
 
     val isRunning: Boolean
         get() = jobs.isNotEmpty()
 
     /** The tips seen now, in the world. */
-    fun inWorld(): List<DoubleArray> = tips.mapNotNull { it.get() }
+    fun inWorld(): List<DoubleArray> = hands.mapNotNull { it.get()?.first }
+
+    /** Each hand seen now, in the world: its index fingertip and its palm's centre (null when not seen). */
+    fun handsInWorld(): List<Pair<DoubleArray, DoubleArray?>> = hands.mapNotNull { it.get() }
 
     /** Turns the hand tracking on and follows both tips; false (and says why) when it cannot. */
     fun start(s: Session): Boolean {
@@ -46,7 +50,7 @@ class Fingertips(
             return false
         }
         session = s
-        listOf(Hand.left(s), Hand.right(s)).forEachIndexed { i, hand -> if (hand != null) jobs += follow(hand, tips[i]) }
+        listOf(Hand.left(s), Hand.right(s)).forEachIndexed { i, hand -> if (hand != null) jobs += follow(hand, hands[i]) }
         if (jobs.isEmpty()) {
             log("手の追跡：手が無い")
             stop()
@@ -58,17 +62,18 @@ class Fingertips(
     fun stop() {
         jobs.forEach { it.cancel() }
         jobs.clear()
-        tips.forEach { it.set(null) }
+        hands.forEach { it.set(null) }
         session?.let { s -> runCatching { s.configure(s.config.copy(handTracking = HandTrackingMode.DISABLED)) } }
         session = null
     }
 
-    private fun follow(hand: Hand, into: AtomicReference<DoubleArray?>): Job = activity.lifecycleScope.launch {
+    private fun follow(hand: Hand, into: AtomicReference<Pair<DoubleArray, DoubleArray?>?>): Job = activity.lifecycleScope.launch {
         try {
             hand.state.collect { state ->
-                val pose = if (state.trackingState == TrackingState.TRACKING) state.handJoints[HandJointType.INDEX_TIP] else null
-                val t = pose?.translation
-                into.set(t?.let { doubleArrayOf(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }?.takeIf { p -> p.all { it.isFinite() } })
+                val tracked = state.trackingState == TrackingState.TRACKING
+                fun at(joint: HandJointType) = (if (tracked) state.handJoints[joint] else null)?.translation
+                    ?.let { doubleArrayOf(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }?.takeIf { p -> p.all { it.isFinite() } }
+                into.set(at(HandJointType.INDEX_TIP)?.let { it to at(HandJointType.PALM) })
             }
         } catch (e: CancellationException) {
             throw e

@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -67,6 +68,13 @@ class PhoneScreenView(
         })
         setOnCapturedPointerListener { _, event -> onTrackpad(event) }
     }
+
+    /**
+     * No system arrow over the puck screen: the pad moves it by far more than the finger slides, while the cursor
+     * (the yellow ring) is where the finger is.
+     */
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon =
+        PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
 
     /**
      * The system pointer (or a hand) pressing on the panel, in this view's pixels. A mouse-like press counts only

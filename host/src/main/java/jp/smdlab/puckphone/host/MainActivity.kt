@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
     private var following = true
     /** When the hand tracking last saw a fingertip over the puck's face (uptime). */
     private var fingerSeenMs = Long.MIN_VALUE / 2
+    private var fingerLogMs = Long.MIN_VALUE / 2
     /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
     private var capturingForGuide = false
     /** The guide in the main window while aligning by finger. */
@@ -272,9 +273,11 @@ class MainActivity : ComponentActivity() {
         val onPuck = follower.latest()
         val at = if (onPuck == null || !following || alignGuide.guide != null) null else {
             val worldToHead = onPuck.headToWorld.inverse()
-            FingerCursor.onFace(fingertips.inWorld().map(worldToHead::apply), onPuck.faceToHead)
+            val hands = fingertips.handsInWorld().map { (tip, palm) -> worldToHead.apply(tip) to palm?.let(worldToHead::apply) }
+            FingerCursor.onFaceOfHands(hands, onPuck.faceToHead)
         }
         val now = SystemClock.uptimeMillis()
+        logFingerCursor(now, onPuck, at)
         if (at != null) {
             fingerSeenMs = now
             phone.fingerCursor = FingerCursor.toPx(at, PHONE_WIDTH_PX, PHONE_HEIGHT_PX)
@@ -282,6 +285,22 @@ class MainActivity : ComponentActivity() {
             // A frame or two without the fingertip (hidden by the hand) keeps the cursor where it was
             phone.fingerCursor = null
         }
+    }
+
+    /** Every 2 s while a hand is seen: where its fingertips are on the face, and whether the cursor is on. */
+    private fun logFingerCursor(now: Long, onPuck: PuckFollower.OnPuck?, at: FingerCursor.OnFace?) {
+        if (now - fingerLogMs < FINGER_LOG_MS || alignGuide.guide != null) return
+        val tips = fingertips.inWorld()
+        if (tips.isEmpty()) return
+        fingerLogMs = now
+        if (onPuck == null) return log("指のカーソル：手は見えるが、パックが見えない")
+        val worldToHead = onPuck.headToWorld.inverse()
+        val all = fingertips.handsInWorld().joinToString { (tip, palm) ->
+            val tipAt = FingerCursor.onFaceAll(listOf(worldToHead.apply(tip)), onPuck.faceToHead).single()
+            val palmAbove = palm?.let { FingerCursor.onFaceAll(listOf(worldToHead.apply(it)), onPuck.faceToHead, 0.0).single().aboveMm }
+            "x %.0f y %.0f 高さ %.0f 手のひら %s".format(tipAt.xMm, tipAt.yMm, tipAt.aboveMm, palmAbove?.let { "%.0f".format(it) } ?: "-")
+        }
+        log("指のカーソル：${if (at != null) "出す" else "出さない"}（指先 mm：$all）")
     }
 
     /** Opens or closes the cover toward the dial's stop, and tells the app how far it is open. */
@@ -559,6 +578,7 @@ class MainActivity : ComponentActivity() {
         // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
         /** The finger cursor stays this long after the fingertip is lost. */
         private const val FINGER_KEPT_MS = 300L
+        private const val FINGER_LOG_MS = 2000L
         const val PHONE_WIDTH_PX = 540
         const val PHONE_HEIGHT_PX = 1220
         private const val PHONE_WIDTH_M = 0.116f

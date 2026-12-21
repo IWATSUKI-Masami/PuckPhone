@@ -40,6 +40,23 @@ class FingerCursorTest {
     }
 
     @Test
+    fun `the hand whose palm is behind the film holds the puck and is left out`() {
+        val behind = faceToHead.apply(doubleArrayOf(0.0, 0.03, 0.02))
+        val above = faceToHead.apply(doubleArrayOf(0.0, 0.03, -0.06))
+        val holding = tip(-28.0, 10.0, -3.0) to behind
+        val pointing = tip(12.0, -20.0, 5.0) to above
+        assertNull(FingerCursor.onFaceOfHands(listOf(holding), faceToHead))
+        assertEquals(12.0, FingerCursor.onFaceOfHands(listOf(holding, pointing), faceToHead)!!.xMm, 1e-9)
+    }
+
+    @Test
+    fun `a hand whose palm is unseen or near the film gives no cursor`() {
+        assertNull(FingerCursor.onFaceOfHands(listOf(tip(0.0, 0.0, 0.0) to null), faceToHead))
+        val low = faceToHead.apply(doubleArrayOf(0.0, 0.0, -(FingerCursor.PALM_MIN_ABOVE_M - 0.005)))
+        assertNull(FingerCursor.onFaceOfHands(listOf(tip(0.0, 0.0, 0.0) to low), faceToHead))
+    }
+
+    @Test
     fun `the face maps onto the screen's pixels by its width`() {
         val (x, y) = FingerCursor.toPx(FingerCursor.OnFace(0.0, 0.0, 0.0), 540, 1220)
         assertEquals(270f, x, 1e-3f)
