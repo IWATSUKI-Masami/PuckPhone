@@ -9,9 +9,9 @@ import kotlin.math.sqrt
  * [fitCamera] puts the camera on the head (and corrects the lens's focal length) so the first comes onto the second.
  *
  * The fingertip joint lies inside the finger, about [fingerRadiusM] above the film, so the point taken is moved that
- * far into the face. A target is taken once the finger and the puck have both stayed still near it for [HOLD_MS] and
- * the trackpad under the film felt the finger since it came near the target ([padFelt]): a finger only hovering near a
- * target is not taken. The trackpad sends events only while the finger moves on it, so its laying down is enough.
+ * far into the face. A target is taken once the finger and the puck have both stayed still near it for [HOLD_MS]; with
+ * needsPad, only if the trackpad under the film also felt the finger since it came near the target ([padFelt]), so a
+ * finger only hovering near it is not taken (the pad sends events only while the finger moves on it).
  * The targets are touched [rounds] times, the puck held somewhere else each round: points at several distances and
  * places tell a turn from a shift, so the fit can stand for the whole eye alignment, not only the last place. Plain
  * Kotlin, fed by the activity every frame and whenever the trackpad feels the finger.
@@ -23,6 +23,11 @@ class FingerTouch(
     val rounds: Int = 1,
     /** A fingertip farther than this from the target (as the tracking puts it) is not on it. */
     private val nearM: Double = NEAR_M,
+    /**
+     * A hold counts only if the trackpad felt the finger ([padFelt]). Off on AURA: its pad's events did not reach the
+     * app reliably, and a finger held still within [nearM] is taken without them.
+     */
+    private val needsPad: Boolean = false,
 ) {
     init {
         require(targetsOnFace.isNotEmpty() && rounds >= 1) { "needs targets and at least one round" }
@@ -134,7 +139,7 @@ class FingerTouch(
         // The pad felt the finger since it came near this target (or just before): a feel of the finger leaving the
         // last target, then hovering here, does not count
         val felt = padFeltMs?.let { feel -> approachedMs?.let { feel >= it - PAD_BEFORE_MS } } == true
-        if (!felt) return Step.Waiting(target, distance, held, needsPad = true)
+        if (needsPad && !felt) return Step.Waiting(target, distance, held, needsPad = true)
 
         val fingerMean = PointFit.centroid(window.map { it.finger })
         val trackedMean = PointFit.centroid(window.map { it.tracked })

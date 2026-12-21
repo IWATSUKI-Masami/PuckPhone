@@ -108,7 +108,7 @@ class FingerAlignTest {
 
     @Test
     fun `resting on each target with the pad feeling it gives the correction`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         targets.indices.forEach { target ->
             assertEquals(target, touch.next)
             assertEquals(1, rest(touch, target * 10_000L, 2 * FingerTouch.HOLD_MS, fingertip(target)))
@@ -124,7 +124,7 @@ class FingerAlignTest {
     @Test
     fun `rounds at several places are fitted together`() {
         val places = listOf(faceToHead, turn(20.0, 0.0, 1.0, 0.0, doubleArrayOf(-0.05, -0.05, -0.3)) * turn(180.0, 1.0, 0.0, 0.0))
-        val touch = FingerTouch(targets, rounds = places.size)
+        val touch = FingerTouch(targets, needsPad = true, rounds = places.size)
         var time = 0L
         for (place in places.indices) {
             for (target in targets.indices) {
@@ -143,7 +143,7 @@ class FingerAlignTest {
 
     @Test
     fun `a finger hovering still near a target, the pad feeling nothing, is not taken`() {
-        val touch = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        val touch = FingerTouch(targets, needsPad = true, nearM = FingerTouch.NEAR_GENERIC_M)
         var waiting: FingerTouch.Step.Waiting? = null
         repeat(200) { i -> waiting = touch.sample(i * FRAME_MS, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting }
         assertEquals(0, touch.taken)
@@ -155,14 +155,14 @@ class FingerAlignTest {
 
     @Test
     fun `a feel long before the hold does not count`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         touch.padFelt(0)
         assertEquals(0, rest(touch, 5_000, 3 * FingerTouch.HOLD_MS, fingertip(0), felt = false))
     }
 
     @Test
     fun `a feel from leaving the last target does not count for a finger hovering near the next`() {
-        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        val wide = FingerTouch(targets, needsPad = true, nearM = FingerTouch.NEAR_GENERIC_M)
         assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
         var time = 2_000L
         // Far off (lifted and moved away), the pad feeling it leave
@@ -178,7 +178,7 @@ class FingerAlignTest {
 
     @Test
     fun `a feel while the finger leaves the target taken does not count for the next`() {
-        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        val wide = FingerTouch(targets, needsPad = true, nearM = FingerTouch.NEAR_GENERIC_M)
         assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
         // Lifted off the first (felt as it leaves, still within 1 cm), then still over the second, within 50 mm of it all along
         wide.padFelt(2_000)
@@ -187,7 +187,7 @@ class FingerAlignTest {
 
     @Test
     fun `a frame without the fingertip keeps the feel`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         touch.padFelt(0)
         var time = 0L
         repeat(10) { touch.sample(time, faceToHead, listOf(fingertip(0))); time += FRAME_MS }
@@ -197,8 +197,13 @@ class FingerAlignTest {
     }
 
     @Test
+    fun `by default a still finger is taken without the pad's feel`() {
+        assertEquals(1, rest(FingerTouch(targets), 0, 2 * FingerTouch.HOLD_MS, fingertip(0), felt = false))
+    }
+
+    @Test
     fun `a gap in the frames starts the hold again`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         touch.padFelt(0)
         touch.sample(0, faceToHead, listOf(fingertip(0)))
         // The puck unseen for a second, then seen again with the finger there: not taken at once
@@ -209,7 +214,7 @@ class FingerAlignTest {
 
     @Test
     fun `a finger far from the target, or moving, is not taken`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         // The second target while the first is wanted
         assertEquals(0, rest(touch, 0, 3 * FingerTouch.HOLD_MS, fingertip(1)))
         // Near the first target but sliding back and forth by 1.5 cm
@@ -226,7 +231,7 @@ class FingerAlignTest {
 
     @Test
     fun `the hold builds up while the finger rests`() {
-        val touch = FingerTouch(targets)
+        val touch = FingerTouch(targets, needsPad = true)
         val first = touch.sample(0, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
         (FRAME_MS until FingerTouch.HOLD_MS / 2 step FRAME_MS).forEach { touch.sample(it, faceToHead, listOf(fingertip(0))) }
         val later = touch.sample(FingerTouch.HOLD_MS / 2, faceToHead, listOf(fingertip(0))) as FingerTouch.Step.Waiting
@@ -239,7 +244,7 @@ class FingerAlignTest {
 
     @Test
     fun `a finger left on the target taken is not taken for the next`() {
-        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        val wide = FingerTouch(targets, needsPad = true, nearM = FingerTouch.NEAR_GENERIC_M)
         assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, fingertip(0)))
         // Still on the first target, 35 mm from the second (within 50 mm), the pad feeling it again
         assertEquals(0, rest(wide, 2_000, 5 * FingerTouch.HOLD_MS, fingertip(0)))
@@ -251,8 +256,8 @@ class FingerAlignTest {
     @Test
     fun `from a generic camera position, a finger a few cm off as tracked is still taken`() {
         val off = fingertip(0).let { doubleArrayOf(it[0] + 0.03, it[1], it[2]) } // 30 mm: the camera off by about that
-        assertEquals(0, rest(FingerTouch(targets), 0, 2 * FingerTouch.HOLD_MS, off))
-        val wide = FingerTouch(targets, nearM = FingerTouch.NEAR_GENERIC_M)
+        assertEquals(0, rest(FingerTouch(targets, needsPad = true), 0, 2 * FingerTouch.HOLD_MS, off))
+        val wide = FingerTouch(targets, needsPad = true, nearM = FingerTouch.NEAR_GENERIC_M)
         assertEquals(1, rest(wide, 0, 2 * FingerTouch.HOLD_MS, off))
         // The next target, the puck having moved meanwhile: taken as well
         val moved = turn(5.0, 0.0, 1.0, 0.0, doubleArrayOf(0.02, 0.0, 0.0)) * faceToHead

@@ -18,10 +18,11 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 /**
- * Aligning by finger: each round, the user first holds the puck to a frame shown in the air ([AlignFrame], as for a
- * passport photo), then lays the index fingertip on each of the film's numbered targets and holds it still (the
- * trackpad under the film feels the finger, [onPadFelt]); the glasses' hand tracking places the fingertip where it
- * looks right. The frame stays up while the targets are touched, green while the puck lies on it. From the
+ * Aligning by finger: each round, the user holds the puck near a frame shown in the air ([AlignFrame], as for a
+ * passport photo; green while the puck lies on it) and lays the index fingertip on each of the film's numbered
+ * targets and holds it still; the puck can be brought to the frame while the finger is already on the target. The
+ * glasses' hand tracking places the fingertip where it looks right; the trackpad's feel ([onPadFelt]) only turns the
+ * guide's ring green. From the
  * touches it finds where the camera is on the head and, when the lens is the model's, how far off its focal length is
  * ([CameraFit]); both are kept across runs ([withSavedFit]) and [onCalibrated] restarts the tracking with them. Drives [FingerTouch] every frame and shows [TouchGuideView.Guide]s.
  * On the main thread.
@@ -46,10 +47,6 @@ class FingerAlign(
     /** The guide last shown: an unchanged one is not drawn again. */
     private var shown: TouchGuideView.Guide? = null
     private var frame: AlignFrame? = null
-    /** The puck was held to this round's frame: its targets can be touched. */
-    private var placed = false
-    /** Since when the puck has lain on the frame without a break; null while it does not. */
-    private var onFrameSinceMs: Long? = null
     /** When the trackpad last felt the finger (uptime), for the guide's green ring. */
     private var padFeltMs = Long.MIN_VALUE / 2
 
@@ -85,8 +82,6 @@ class FingerAlign(
             return false
         }
         finished = false
-        placed = false
-        onFrameSinceMs = null
         padFeltMs = Long.MIN_VALUE / 2
         val near = if (follower.calibration?.isCameraGeneric == true) FingerTouch.NEAR_GENERIC_M else FingerTouch.NEAR_M
         touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS, nearM = near)
@@ -131,12 +126,32 @@ class FingerAlign(
         val t = touch ?: return
         if (finished) return
         val now = SystemClock.uptimeMillis()
-        if (!placed) return holdToFrame(t, now)
-        showFrame(t, now)
+        val head = follower.headNow()
+        if (head == null) {
+            frame?.hide()
+            guide(t, "頭の位置が取れていない")
+            return
+        }
+        val wanted = PLACES[t.round.coerceAtMost(ROUNDS - 1)].panelToHead()
         // Only a puck seen just now: the finger is put in the axes of the head the camera frame was placed with
         val onPuck = follower.latest()?.takeIf { now - it.uptimeMs <= SAMPLE_FRESH_MS }
-        if (onPuck == null) {
+        val diff = onPuck?.panelToHead?.differenceTo(wanted)
+        // Shown a little toward the eyes, so it is not drawn in the same plane as the puck screen on the puck
+        frame?.show(head * wanted * FRAME_IN_FRONT, matched = diff != null && diff[0] <= FRAME_NEAR_M && diff[1] <= FRAME_NEAR_DEG)
+        if (onPuck == null || diff == null) {
             guide(t, "パックが見えない：フィルムをカメラに向ける")
+            return
+        }
+        // The touches count wherever the puck is; the frame only spreads the rounds, so near it is enough, and the
+        // puck can be held to it while the finger is already on the target
+        // Nearer another round's frame, it would be the same place twice: the fit needs the places apart
+        val round = t.round.coerceAtMost(ROUNDS - 1)
+        val nearerOther = PLACES.indices.any { other ->
+            other != round && frameMiss(onPuck.panelToHead.differenceTo(PLACES[other].panelToHead())) < frameMiss(diff)
+        }
+        if (diff[0] > FRAME_TOUCH_M || diff[1] > FRAME_TOUCH_DEG || nearerOther) {
+            guide(t, "パックを枠に近づける（枠まで %.0f mm、%.0f°）"
+                .format(roundTo(diff[0] * MM_PER_M, NOTE_MM_STEP), roundTo(diff[1], NOTE_DEG_STEP)))
             return
         }
         val worldToHead = onPuck.headToWorld.inverse()
@@ -158,10 +173,12 @@ class FingerAlign(
         }
     }
 
+    /** How far the puck is from a frame, as a share of what still counts as near it ([differenceTo]'s metres and degrees). */
+    private fun frameMiss(diff: DoubleArray): Double = diff[0] / FRAME_TOUCH_M + diff[1] / FRAME_TOUCH_DEG
+
     /**
      * The trackpad under the film felt the finger at [timeMs] (uptime): a touch, or its moves (it sends nothing while
-     * the finger rests still), so each is passed on; a finger held still near a target counts only with one shortly
-     * before or during the hold ([FingerTouch]).
+     * the finger rests still). It turns the guide's ring green; [FingerTouch] needs it only when made with needsPad.
      */
     fun onPadFelt(timeMs: Long) {
         val t = touch ?: return
@@ -181,74 +198,13 @@ class FingerAlign(
                 when {
                     t.isDone -> finish(t)
                     t.next == 0 -> {
-                        // The next round starts by holding the puck to its frame
-                        placed = false
-                        onFrameSinceMs = null
-                        guide(t, "次は：${PLACES[t.round].label}")
+                        guide(t, "次は：${PLACES[t.round].label}。パックを枠へ")
                     }
                     else -> guide(t, "印 ${step.target + 1} を取った")
                 }
             }
             FingerTouch.Step.Done -> finish(t)
         }
-    }
-
-    /**
-     * Before a round's touches: the frame stands where the puck should be, before the eyes (it moves with the head),
-     * and the round starts once the tracked puck has lain on it for [ON_FRAME_MS].
-     */
-    private fun holdToFrame(t: FingerTouch, now: Long) {
-        val place = PLACES[t.round]
-        val head = follower.headNow()
-        if (head == null) {
-            frame?.hide()
-            guide(t, "頭の位置が取れていない", placing = true)
-            return
-        }
-        val wanted = place.panelToHead()
-        showFrame(t, now)
-        val onPuck = follower.latest()?.takeIf { now - it.uptimeMs <= SAMPLE_FRESH_MS }
-        // Compared in the head's axes: the frame moves with the head, and the camera frame had its own head pose
-        val diff = onPuck?.panelToHead?.differenceTo(wanted)
-        if (diff == null || diff[0] > FRAME_NEAR_M || diff[1] > FRAME_NEAR_DEG) {
-            onFrameSinceMs = null
-            val note = diff?.let {
-                "枠まで %.0f mm、%.0f°（合わないときは Clear align で前の結果を消す）"
-                    .format(roundTo(it[0] * MM_PER_M, NOTE_MM_STEP), roundTo(it[1], NOTE_DEG_STEP))
-            } ?: "パックが見えない：フィルムをカメラに向ける"
-            guide(t, note, placing = true)
-            return
-        }
-        val since = onFrameSinceMs ?: now.also { onFrameSinceMs = it }
-        if (now - since < ON_FRAME_MS) {
-            guide(t, "枠に合っている。そのまま", placing = true)
-            return
-        }
-        placed = true
-        log("指で合わせる：${t.round + 1}/$ROUNDS か所目の枠に合った（${place.label}）。印を触る")
-        guide(t, "パックをそのまま止めて、印に指の腹の先端を当てて止める")
-    }
-
-    /**
-     * The round's frame where the puck should be, before the eyes (it moves with the head), green while the puck lies
-     * on it: kept up while the targets are touched too, so the puck is kept there (the touches count wherever it is).
-     */
-    private fun showFrame(t: FingerTouch, now: Long) {
-        val head = follower.headNow()
-        if (head == null) {
-            frame?.hide()
-            return
-        }
-        val wanted = PLACES[t.round.coerceAtMost(ROUNDS - 1)].panelToHead()
-        // Shown a little toward the eyes, so it is not drawn in the same plane as the puck screen on the puck
-        frame?.show(head * wanted * FRAME_IN_FRONT, matched = isOnFrame(now, wanted))
-    }
-
-    /** The puck seen just now lies on the frame at [wanted] (in the head's axes). */
-    private fun isOnFrame(now: Long, wanted: Rigid): Boolean {
-        val onPuck = follower.latest()?.takeIf { now - it.uptimeMs <= SAMPLE_FRESH_MS } ?: return false
-        val diff = onPuck.panelToHead.differenceTo(wanted)
-        return diff[0] <= FRAME_NEAR_M && diff[1] <= FRAME_NEAR_DEG
     }
 
     /** Shows the guide when it changed. */
@@ -324,10 +280,12 @@ class FingerAlign(
         private const val DONE_SHOWN_MS = 2500L
         /** A camera frame older than this is not paired with the finger (the head may have moved since). */
         private const val SAMPLE_FRESH_MS = 100L
-        /** The puck lies on the frame when this close, for this long. */
+        /** The puck lies on the frame (it turns green) when this close. */
         private const val FRAME_NEAR_M = 0.025
         private const val FRAME_NEAR_DEG = 12.0
-        private const val ON_FRAME_MS = 500L
+        /** The puck this near its frame counts as held there while the targets are touched. */
+        private const val FRAME_TOUCH_M = 0.06
+        private const val FRAME_TOUCH_DEG = 20.0
         /** The frame is drawn this far toward the eyes from where the puck screen should be. */
         private val FRAME_IN_FRONT = Rigid(Rigid.IDENTITY.rotation, doubleArrayOf(0.0, 0.0, 0.005))
         /** The distance to the frame is shown in steps, so the guide is not redrawn for every millimetre. */

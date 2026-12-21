@@ -154,7 +154,16 @@ class PhoneScreenView(
     /** Shows the aligning guide over the app and keeps the trackpad from it; null gives the screen back. */
     fun showGuide(g: TouchGuideView.Guide?) {
         // Any press in progress ends here, both ways: the app gets no lift without its press
-        if ((g != null) != guiding) resetPointer()
+        if ((g != null) != guiding) {
+            resetPointer()
+            // The pad's events reach this view wherever the system pointer is only while it is captured
+            if (g != null) {
+                loggedPointer = 0
+                startCapture()
+            } else {
+                stopCapture()
+            }
+        }
         guiding = g != null
         guide.guide = g
     }
@@ -266,7 +275,10 @@ class PhoneScreenView(
 
     /** Also used by the activity when the capture is taken by its own window. */
     fun onTrackpad(event: MotionEvent): Boolean {
-        if (guiding) return guideFelt(event)
+        if (guiding) {
+            logPointer("captured", event)
+            return guideFelt(event)
+        }
         val xRange = event.device?.getMotionRange(MotionEvent.AXIS_X, event.source)
         val yRange = event.device?.getMotionRange(MotionEvent.AXIS_Y, event.source)
         if (loggedEvents < LOG_EVENTS || event.actionMasked != MotionEvent.ACTION_MOVE) {
