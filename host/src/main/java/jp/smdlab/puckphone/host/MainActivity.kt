@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
     /** The guide in the main window while aligning by finger. */
     private lateinit var alignGuide: TouchGuideView
     private val fingertips by lazy { Fingertips(this, ::log) }
+    private val manualAlign by lazy { ManualAlign(this, follower, { fingerAlign.isRunning }, ::log, ::recalibrate) }
     private val fingerAlign by lazy { FingerAlign(this, follower, fingertips, ::showAlignGuide, ::log, ::recalibrate) }
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -529,6 +530,7 @@ class MainActivity : ComponentActivity() {
             addView(TextView(context).apply { text = "PuckPhone spike"; textSize = 20f; setTextColor(Color.BLACK) })
             addView(buttons)
             addView(appButtons)
+            addView(manualAlign.buttons())
             addView(alignGuide, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ALIGN_GUIDE_HEIGHT_PX))
             addView(ScrollView(context).apply { addView(logView) })
         }

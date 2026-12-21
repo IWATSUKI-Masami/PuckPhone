@@ -59,6 +59,10 @@ class FingerAlign(
             log("指で合わせる：追跡がまだ始まっていない（少し待って押し直す）")
             return false
         }
+        if (follower.nudgeM.any { it != 0.0 }) {
+            follower.clearNudge() // the fit takes the tracked puck as placed by the calibration alone
+            log("指で合わせる：手で合わせたずらし（未保存）を 0 に戻した")
+        }
         if (!fingertips.start(s)) return false
         session = s
         finished = false
@@ -324,7 +328,7 @@ class FingerAlign(
                 log("追跡：指で合わせた結果は別のレンズの値で求めたので使わない（もう一度指で合わせる）")
                 return c
             }
-            return c.withFit(fit.cameraToHead, fit.focalScale, "指で合わせた結果")
+            return c.withFit(fit.cameraToHead, fit.focalScale, "指か手で合わせた結果")
         }
 
         /** [fit] was made with [c]'s lens (its base focal length), so it can be put on it. */

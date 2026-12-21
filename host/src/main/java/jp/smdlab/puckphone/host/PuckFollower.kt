@@ -51,6 +51,22 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private var frames = 0
     private var foundFrames = 0
 
+    /**
+     * A shift set by hand (m, in the head's axes: right, up, toward the viewer) added to where the camera is on the
+     * head, so the puck screen moves by as much; 0 until set. Read on the camera thread.
+     */
+    private val nudge = java.util.concurrent.atomic.AtomicReference(DoubleArray(3))
+
+    val nudgeM: DoubleArray
+        get() = nudge.get().copyOf()
+
+    /** Moves the shift by [d] (m, head axes). */
+    fun nudgeBy(d: DoubleArray) {
+        nudge.updateAndGet { n -> DoubleArray(3) { n[it] + d[it] } }
+    }
+
+    fun clearNudge() = nudge.set(DoubleArray(3))
+
     /** The calibration in use, once loaded. */
     val calibration: CameraCalibration?
         get() = loaded
@@ -58,6 +74,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     /** The next start reads the calibration again (after aligning by finger saved a new one). Call while stopped. */
     fun forgetCalibration() {
         loaded = null
+        clearNudge() // a shift made for the old calibration
     }
 
     /** Started or starting. */
@@ -158,7 +175,9 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val headToWorld = head.get()
         if (found != null && headToWorld != null) {
             foundFrames++
-            val faceToHead = c.cameraToHead * found.faceToCamera
+            val n = nudge.get()
+            val cameraToHead = Rigid(c.cameraToHead.rotation, DoubleArray(3) { c.cameraToHead.translation[it] + n[it] })
+            val faceToHead = cameraToHead * found.faceToCamera
             val panelToHead = faceToHead * PANEL_TO_FACE
             val panelToWorld = headToWorld * panelToHead
             latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis()))
