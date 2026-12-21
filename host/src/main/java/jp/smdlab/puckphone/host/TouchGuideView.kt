@@ -104,10 +104,11 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val x = cx + xMm.toFloat() * scale
         val y = cy + yMm.toFloat() * scale
         val r = ON_PUCK_RING_MM * scale
-        stroke.color = if (g.touching) DONE else NEXT
+        // Dim: it lies over the film's own cross, which has to be seen through it
+        stroke.color = if (g.touching) ON_PUCK_DONE else ON_PUCK_NEXT
         stroke.strokeWidth = ON_PUCK_LINE_MM * scale
         canvas.drawCircle(x, y, r, stroke)
-        text.color = NEXT
+        text.color = ON_PUCK_NEXT
         // Toward the face's middle, where there is room (the targets at the edges have none outside)
         text.textAlign = if (xMm > 0) Paint.Align.RIGHT else Paint.Align.LEFT
         text.textSize = NUMBER_MM * scale
@@ -223,6 +224,8 @@ class TouchGuideView(context: Context, private val detailed: Boolean) : View(con
         val PUCK = Color.rgb(120, 120, 128)
         val DONE = Color.rgb(60, 200, 90)
         val NEXT = Color.rgb(255, 205, 0)
+        val ON_PUCK_NEXT = Color.rgb(110, 88, 0)
+        val ON_PUCK_DONE = Color.rgb(25, 90, 40)
         val WAITING = Color.rgb(170, 170, 170)
         val SKIN_SOLID = Color.rgb(240, 180, 140)
         val NAIL = Color.rgb(255, 228, 220)

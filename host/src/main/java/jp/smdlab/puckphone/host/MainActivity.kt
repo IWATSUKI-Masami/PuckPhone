@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
     private val follower by lazy { PuckFollower(this, ::log) }
     /** Whether the puck screen follows the real puck (the "Follow puck" button). */
     private var following = true
+    /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
+    private var capturingForGuide = false
     /** The guide in the main window while aligning by finger. */
     private lateinit var alignGuide: TouchGuideView
     private val fingerAlign by lazy { FingerAlign(this, follower, ::showAlignGuide, ::log, ::recalibrate) }
@@ -392,6 +394,9 @@ class MainActivity : ComponentActivity() {
     /** Test 1, fallback: take the capture with the main panel's window and draw on the phone. */
     private fun captureFromMainWindow() {
         val decor = window.decorView
+        // Captured events go to the focused view first: the decor, so they reach its listener
+        decor.isFocusable = true
+        decor.requestFocus()
         decor.setOnCapturedPointerListener { _, event -> phone.onTrackpad(event) }
         log("main: hasWindowFocus=${decor.hasWindowFocus()} → requestPointerCapture")
         decor.requestPointerCapture()
@@ -399,6 +404,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onPointerCaptureChanged(hasCapture: Boolean) {
         log("main: pointer capture = $hasCapture")
+        // Lost while aligning (the focus went elsewhere): taken again when the window has the focus back
+        if (!hasCapture && capturingForGuide && window.decorView.hasWindowFocus()) captureFromMainWindow()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && capturingForGuide && !window.decorView.hasPointerCapture()) captureFromMainWindow()
     }
 
     private fun clockIntent() = Intent(Intent.ACTION_MAIN).apply {
@@ -467,6 +479,12 @@ class MainActivity : ComponentActivity() {
 
     /** The aligning guide on the puck screen and in the main window; null hides both. */
     private fun showAlignGuide(g: TouchGuideView.Guide?) {
+        // The pad's events reach the puck screen only while the system pointer is over it; captured by this window
+        // (the focused one: the puck screen's own capture is refused), they come wherever the pointer went
+        if ((g != null) != (alignGuide.guide != null)) {
+            capturingForGuide = g != null
+            if (g != null) captureFromMainWindow() else window.decorView.releasePointerCapture()
+        }
         phone.showGuide(g)
         alignGuide.guide = g
         alignGuide.visibility = if (g == null) View.GONE else View.VISIBLE

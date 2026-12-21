@@ -156,13 +156,7 @@ class PhoneScreenView(
         // Any press in progress ends here, both ways: the app gets no lift without its press
         if ((g != null) != guiding) {
             resetPointer()
-            // The pad's events reach this view wherever the system pointer is only while it is captured
-            if (g != null) {
-                loggedPointer = 0
-                startCapture()
-            } else {
-                stopCapture()
-            }
+            if (g != null) loggedPointer = 0
         }
         guiding = g != null
         guide.guide = g

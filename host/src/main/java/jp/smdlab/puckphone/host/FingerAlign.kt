@@ -49,6 +49,8 @@ class FingerAlign(
     private var frame: AlignFrame? = null
     /** When the trackpad last felt the finger (uptime), for the guide's green ring. */
     private var padFeltMs = Long.MIN_VALUE / 2
+    /** How many times the trackpad felt the finger since the last log line. */
+    private var feltCount = 0
 
     val isRunning: Boolean
         get() = touch != null
@@ -83,8 +85,9 @@ class FingerAlign(
         }
         finished = false
         padFeltMs = Long.MIN_VALUE / 2
+        feltCount = 0
         val near = if (follower.calibration?.isCameraGeneric == true) FingerTouch.NEAR_GENERIC_M else FingerTouch.NEAR_M
-        touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS, nearM = near)
+        touch = FingerTouch(targetsMm.map { (x, y) -> doubleArrayOf(x / MM_PER_M, y / MM_PER_M, 0.0) }, rounds = ROUNDS, nearM = near, needsPad = true)
         frame = runCatching { AlignFrame(activity, s) }.getOrElse { e -> log("指で合わせる：枠を出せない: $e"); null }
         log("指で合わせる：パックを $ROUNDS か所に置き、それぞれで印 1〜5 を順に人差し指の腹の先端で触って止める（いまのレンズ：${follower.calibration?.lensSource}、カメラの位置：${follower.calibration?.headSource}）")
         return true
@@ -100,6 +103,7 @@ class FingerAlign(
         touch = null
         finished = false
         padFeltMs = Long.MIN_VALUE / 2
+        feltCount = 0
         shown = null
         frame?.close()
         frame = null
@@ -166,7 +170,8 @@ class FingerAlign(
                 guide(t, note)
                 if (now - lastLogMs >= LOG_EVERY_MS) {
                     lastLogMs = now
-                    log("指で合わせる：印 ${step.target + 1} を待つ（$note）")
+                    log("指で合わせる：印 ${step.target + 1} を待つ（$note）パッド $feltCount 回")
+                    feltCount = 0
                 }
             }
             else -> onStep(t, step)
@@ -184,6 +189,7 @@ class FingerAlign(
         val t = touch ?: return
         if (finished) return
         padFeltMs = maxOf(padFeltMs, timeMs)
+        feltCount++
         t.padFelt(timeMs)
     }
 
