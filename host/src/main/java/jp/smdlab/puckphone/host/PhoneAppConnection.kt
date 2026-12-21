@@ -245,6 +245,8 @@ sealed interface HostRequest {
     data object PopOut : HostRequest
     class ShowModel(val key: String, val glb: ByteArray, val where: Int, val sizeM: Float) : HostRequest
     data object HideModel : HostRequest
+    class PutModel(val key: String, val glb: ByteArray, val x: Float, val y: Float, val z: Float) : HostRequest
+    class MoveModel(val key: String, val x: Float, val y: Float, val z: Float) : HostRequest
 
     companion object {
         /** Reads a request, or null (logged) when it is not one or is malformed. */
@@ -252,6 +254,8 @@ sealed interface HostRequest {
             P.MSG_POP_OUT -> PopOut
             P.MSG_HIDE_MODEL -> HideModel
             P.MSG_SHOW_MODEL -> showModel(msg.data, log)
+            P.MSG_PUT_MODEL -> putModel(msg.data, log)
+            P.MSG_MOVE_MODEL -> moveModel(msg.data, log)
             else -> null.also { log("app: unknown message ${msg.what}") }
         }
 
@@ -269,6 +273,37 @@ sealed interface HostRequest {
             return ShowModel(checkNotNull(key), checkNotNull(glb), where, size)
         }
 
+        private fun putModel(data: Bundle, log: (String) -> Unit): PutModel? {
+            val key = slotKey(data)
+            val glb = data.getByteArray(P.KEY_MODEL_BYTES)
+            val at = place(data)
+            if (key == null || glb == null || glb.size !in 1..P.MAX_MODEL_BYTES || at == null) {
+                log("app: bad put-model request (key=$key, ${glb?.size} bytes, at=${at?.toList()})")
+                return null
+            }
+            return PutModel(key, glb, at[0], at[1], at[2])
+        }
+
+        private fun moveModel(data: Bundle, log: (String) -> Unit): MoveModel? {
+            val key = slotKey(data)
+            val at = place(data)
+            if (key == null || at == null) {
+                log("app: bad move-model request (key=$key)")
+                return null
+            }
+            return MoveModel(key, at[0], at[1], at[2])
+        }
+
+        private fun slotKey(data: Bundle): String? = data.getString(P.KEY_MODEL_KEY)?.takeIf { it.length in 1..MAX_KEY_LENGTH }
+
+        /** x, y, z px, each finite and within a few screens of the screen. */
+        private fun place(data: Bundle): FloatArray? {
+            val at = floatArrayOf(data.getFloat(P.KEY_X, Float.NaN), data.getFloat(P.KEY_Y, Float.NaN), data.getFloat(P.KEY_Z, Float.NaN))
+            return at.takeIf { a -> a.all { it.isFinite() && kotlin.math.abs(it) <= MAX_PLACE_PX } }
+        }
+
+        private const val MAX_KEY_LENGTH = 64
+        private const val MAX_PLACE_PX = 8192f
         private const val MIN_SIZE_M = 0.01f
         private const val MAX_SIZE_M = 3f
     }

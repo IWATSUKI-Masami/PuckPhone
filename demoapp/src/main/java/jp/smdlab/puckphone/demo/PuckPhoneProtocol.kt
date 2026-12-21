@@ -46,13 +46,21 @@ object PuckPhoneProtocol {
      * One model at a time; [KEY_MODEL_KEY] names it, so the host can keep it loaded.
      */
     const val MSG_SHOW_MODEL = 7
-    /** app → host: take the 3D model away. */
+    /** app → host: take the 3D models away (the shown one and every placed one). */
     const val MSG_HIDE_MODEL = 8
     /**
      * host → app: the folio cover's opening angle, [KEY_OPENING_DEG] (180 opened flat beside the puck,
      * 90 standing up, 0 closed over it). Sent to an app with a cover screen when it is attached and as it changes.
      */
     const val MSG_FOLD = 9
+    /**
+     * app → host: put a 3D model (glTF binary, [KEY_MODEL_BYTES]) on the puck's screen in the slot [KEY_MODEL_KEY],
+     * replacing what was there, at [KEY_X], [KEY_Y], [KEY_Z]: the screen's pixels (x right, y down, z out of the
+     * screen). The model is built in the screen's pixels too, its +y up the screen and +z out of it.
+     */
+    const val MSG_PUT_MODEL = 10
+    /** app → host: move the model in the slot [KEY_MODEL_KEY] to [KEY_X], [KEY_Y], [KEY_Z] (as [MSG_PUT_MODEL]). */
+    const val MSG_MOVE_MODEL = 11
 
     const val WHERE_PUCK = 0
     const val WHERE_SPACE = 1
@@ -75,6 +83,10 @@ object PuckPhoneProtocol {
     const val KEY_MODEL_SIZE_M = "modelSize"
     /** One-way binder calls share about 512 kB per process with everything else in flight; stay well under. */
     const val MAX_MODEL_BYTES = 200_000
+    /** float: px on the puck's screen */
+    const val KEY_X = "x"
+    const val KEY_Y = "y"
+    const val KEY_Z = "z"
     /** float: degrees, 0 to 180 */
     const val KEY_OPENING_DEG = "openingDeg"
 

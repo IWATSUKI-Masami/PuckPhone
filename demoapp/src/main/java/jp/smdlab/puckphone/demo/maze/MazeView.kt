@@ -22,6 +22,24 @@ import kotlin.random.Random
  */
 class MazeView(context: Context) : View(context), GravityListener, Choreographer.FrameCallback {
 
+    /**
+     * The host, while the screen is on the puck: the walls and the ball are then stood on the screen in 3D, and
+     * drawn here only as their footprints and the ball's shadow.
+     */
+    var host: jp.smdlab.puckphone.demo.PuckHost? = null
+        set(value) {
+            field = value
+            wallsShownFor = null
+            ballShown = false
+        }
+    /** Whether the host stands the walls and ball in 3D (not in the app's own preview). */
+    private val in3d: Boolean
+        get() = host?.drawsPuckModels == true
+    private var ballShown = false
+    /** The maze whose walls the host shows (null: none yet), and where the ball was sent, screen px. */
+    private var wallsShownFor: Maze? = null
+    private var ballSentAt: Vec3? = null
+
     private var game = newGame()
     private var gravity = FLAT
     private var lastFrameNanos = 0L
@@ -89,13 +107,45 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
             hopLit = (hopLit - dt).coerceAtLeast(0f)
             brakeLit = (brakeLit - dt).coerceAtLeast(0f)
             impactFlash = if (game.lastImpactSpeed > IMPACT_FLASH_SPEED) 1f else (impactFlash - dt * 4f).coerceAtLeast(0f)
+            show3d()
         }
         lastFrameNanos = frameTimeNanos
         invalidate()
         Choreographer.getInstance().postFrameCallback(this)
     }
 
+    /** Sends the host the walls (once a maze) and the ball's place (when it moves). */
+    private fun show3d() {
+        val h = host?.takeIf { in3d } ?: return
+        if (cellPx <= MIN_CELL_PX) return
+        if (wallsShownFor !== game.maze) {
+            h.putModel(WALLS, Maze3d.walls(game.maze.wallSegments, ::toScreen, cellPx, width, height), width / 2f, height / 2f, 0f)
+            wallsShownFor = game.maze
+        }
+        // The ball once (it keeps its size from maze to maze), then only its moves
+        if (!ballShown) {
+            val p = toScreen(game.ball.position)
+            h.putModel(BALL, Maze3d.ball(game.settings.ball.radius * cellPx), p.x, p.y, game.settings.ball.radius * cellPx)
+            ballShown = true
+            ballSentAt = null
+        }
+        val p = toScreen(game.ball.position)
+        val at = Vec3(p.x, p.y, (game.settings.ball.radius + game.height) * cellPx)
+        val last = ballSentAt
+        if (last == null || kotlin.math.abs(at.x - last.x) + kotlin.math.abs(at.y - last.y) + kotlin.math.abs(at.z - last.z) > MOVE_STEP_PX) {
+            h.moveModel(BALL, at.x, at.y, at.z)
+            ballSentAt = at
+        }
+    }
+
+    /** A point in cells to the upright screen's pixels: sideways (X, Y) is screen (Y, h - X). */
+    private fun toScreen(p: Vec2): Vec2 {
+        val (x, y) = toPx(p)
+        return Vec2(y, height - x)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        wallsShownFor = null
         sideW = h.toFloat()
         sideH = w.toFloat()
         // Screen x = Y, y = h - X
@@ -138,10 +188,15 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
         val (bx, by) = toPx(game.ball.position)
         // In the air the ball's shadow stays on the board and the ball, nearer the eye, looks larger
         val lift = game.height * cellPx
-        if (lift > 0f) canvas.drawCircle(bx + lift * 0.4f, by + lift * 0.4f, r, shadowPaint)
-        val shown = r * (1f + game.height * 0.5f)
-        canvas.drawCircle(bx, by, shown, ballPaint)
-        canvas.drawCircle(bx - shown * 0.35f, by - shown * 0.35f, shown * 0.3f, shinePaint)
+        if (in3d) {
+            // The ball stands above the screen in 3D: here only its shadow
+            canvas.drawCircle(bx, by, r, shadowPaint)
+        } else {
+            if (lift > 0f) canvas.drawCircle(bx + lift * 0.4f, by + lift * 0.4f, r, shadowPaint)
+            val shown = r * (1f + game.height * 0.5f)
+            canvas.drawCircle(bx, by, shown, ballPaint)
+            canvas.drawCircle(bx - shown * 0.35f, by - shown * 0.35f, shown * 0.3f, shinePaint)
+        }
         drawButton(canvas, hopAt, hopPaint, "ジャンプ", hopLit > 0f)
         drawButton(canvas, brakeAt, brakePaint, "ブレーキ", brakeLit > 0f)
         if (game.finished) drawGoal(canvas)
@@ -235,6 +290,10 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
         const val CELL_M = 0.0096f
         const val MIN_CELL_PX = 8f
         const val LIT_SECONDS = 0.3f
+        const val WALLS = "maze-walls"
+        const val BALL = "maze-ball"
+        /** The ball is sent again once it has moved this far, px (all three axes together). */
+        const val MOVE_STEP_PX = 0.5f
 
         fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     }

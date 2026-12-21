@@ -10,9 +10,28 @@ import jp.smdlab.puckphone.demo.album.AlbumApp
 import jp.smdlab.puckphone.demo.folio.FolioApp
 import jp.smdlab.puckphone.demo.video.VideoApp
 
-/** D「パック迷路」: the board on the puck. */
+/** D「パック迷路」: the board on the puck, its walls and ball standing on it in 3D. */
 class MazeApp : PuckPhoneApp {
-    override fun createScreen(context: Context): View = MazeView(context)
+    private var view: MazeView? = null
+    private var host: PuckHost? = null
+
+    override fun createScreen(context: Context): View {
+        return MazeView(context).also {
+            it.host = host
+            view = it
+        }
+    }
+
+    override fun onHost(host: PuckHost?) {
+        this.host = host
+        view?.host = host
+    }
+
+    override fun close() {
+        // Called while the host can still be reached: the walls and the ball go with the app
+        host?.hideModel()
+        view = null
+    }
 }
 
 /** A「親指キーボードのメモ」: the keyboard on the puck, the text large in space. */

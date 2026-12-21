@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private val startNanos = System.nanoTime()
     private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen) }
     private var stage: ModelStage? = null
+    private var puckScene: PuckScene? = null
     /** When the space screen's fly-out from the puck started, or null when it is in place. */
     private var popOutStartNanos: Long? = null
     private val tilt by lazy { PuckTilt(this, appLink::sendGravity, ::log) }
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         stage?.close()
+        puckScene?.clear()
         appLink.disconnect()
         super.onDestroy()
     }
@@ -220,6 +222,7 @@ class MainActivity : ComponentActivity() {
             logPoses(s)
         }
         stage = ModelStage(s, lifecycleScope, checkNotNull(phonePanel), s.scene.activitySpace, SPACE_HOME, ::log)
+        puckScene = PuckScene(s, lifecycleScope, checkNotNull(phonePanel), PHONE_WIDTH_PX, PHONE_HEIGHT_PX, ::log)
         appLink.connect()
         startFollowing()
     }
@@ -228,6 +231,7 @@ class MainActivity : ComponentActivity() {
     private fun showSpaceScreen(size: Pair<Int, Int>?) {
         // A new app was chosen: the last one's models and fly-out are done
         stage?.forget()
+        puckScene?.clear()
         popOutStartNanos = null
         val panel = spacePanel ?: return log("space: no panel yet")
         panel.setPose(Pose(spaceHome))
@@ -360,7 +364,13 @@ class MainActivity : ComponentActivity() {
             HostRequest.PopOut -> popOut()
             is HostRequest.ShowModel -> stage?.show(request.key, request.glb, request.where, request.sizeM)
                 ?: log("model: no session yet")
-            HostRequest.HideModel -> stage?.hide()
+            HostRequest.HideModel -> {
+                stage?.hide()
+                puckScene?.clear()
+            }
+            is HostRequest.PutModel -> puckScene?.put(request.key, request.glb, request.x, request.y, request.z)
+                ?: log("puck 3D: no session yet")
+            is HostRequest.MoveModel -> puckScene?.move(request.key, request.x, request.y, request.z)
         }
     }
 

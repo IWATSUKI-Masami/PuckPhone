@@ -114,10 +114,14 @@ class PreviewActivity : Activity(), SensorEventListener {
 
     /** No space here: what the app asks of the host is shown as a short note. */
     private val previewHost = object : PuckHost {
+        override val drawsPuckModels = false
         override fun popOut() = note("空間へ飛び出す")
         override fun showModel(key: String, glb: ByteArray, where: Int, sizeM: Float) =
             note("3D「$key」を${if (where == PuckPhoneProtocol.WHERE_PUCK) "パックの上" else "空間"}に（%.2f m）".format(sizeM))
         override fun hideModel() = note("3D を消す")
+        // The maze puts its walls and ball once a maze: noted then, while the ball's moves are not
+        override fun putModel(key: String, glb: ByteArray, x: Float, y: Float, z: Float) = note("3D「$key」をパックの上に（${glb.size} バイト）")
+        override fun moveModel(key: String, x: Float, y: Float, z: Float) = Unit
         private fun note(text: String) = Toast.makeText(this@PreviewActivity, text, Toast.LENGTH_SHORT).show()
     }
 

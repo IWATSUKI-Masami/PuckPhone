@@ -60,6 +60,10 @@ interface PuckPhoneApp {
 
 /** What an app may ask of the host, beyond drawing its screens. */
 interface PuckHost {
+    /** Whether models put on the puck are drawn there (the app's own preview has no 3D). */
+    val drawsPuckModels: Boolean
+        get() = true
+
     /** Fly the space screen out of the puck to its place in space. */
     fun popOut()
 
@@ -70,7 +74,17 @@ interface PuckHost {
      */
     fun showModel(key: String, glb: ByteArray, where: Int, sizeM: Float)
 
+    /** Takes every 3D model away (the shown one and the placed ones). */
     fun hideModel()
+
+    /**
+     * Puts a 3D model on the puck's screen in the slot [key] (replacing what was there), at ([x], [y]) in the
+     * screen's pixels and [z] px out of it. The model is built in the screen's pixels, +y up the screen, +z out.
+     */
+    fun putModel(key: String, glb: ByteArray, x: Float, y: Float, z: Float)
+
+    /** Moves the model in the slot [key] (as [putModel]). */
+    fun moveModel(key: String, x: Float, y: Float, z: Float)
 }
 
 /** [PuckHost] over the messenger the host attached the puck screen with. */
@@ -93,6 +107,26 @@ private class MessengerHost(private val host: Messenger) : PuckHost {
     }
 
     override fun hideModel() = send(Message.obtain(null, P.MSG_HIDE_MODEL))
+
+    override fun putModel(key: String, glb: ByteArray, x: Float, y: Float, z: Float) {
+        if (glb.size > P.MAX_MODEL_BYTES) {
+            Log.w(TAG, "model $key is ${glb.size} bytes, over ${P.MAX_MODEL_BYTES}: not sent")
+            return
+        }
+        send(Message.obtain(null, P.MSG_PUT_MODEL).apply {
+            data = place(key, x, y, z).apply { putByteArray(P.KEY_MODEL_BYTES, glb) }
+        })
+    }
+
+    override fun moveModel(key: String, x: Float, y: Float, z: Float) =
+        send(Message.obtain(null, P.MSG_MOVE_MODEL).apply { data = place(key, x, y, z) })
+
+    private fun place(key: String, x: Float, y: Float, z: Float) = Bundle().apply {
+        putString(P.KEY_MODEL_KEY, key)
+        putFloat(P.KEY_X, x)
+        putFloat(P.KEY_Y, y)
+        putFloat(P.KEY_Z, z)
+    }
 
     private fun send(msg: Message) {
         try {
