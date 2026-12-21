@@ -57,6 +57,24 @@ class FingerCursorTest {
     }
 
     @Test
+    fun `a fingertip pressing into the film presses and lifting releases, not on the shake between`() {
+        val press = FingerCursor.Press()
+        assertEquals(false, press.update(10.0))
+        assertEquals(false, press.update(0.0))
+        assertEquals(true, press.update(-8.0))
+        assertEquals(true, press.isDown)
+        assertEquals(false, press.update(2.0))
+        assertEquals(true, press.update(9.0))
+        assertEquals(false, press.isDown)
+        press.update(-8.0)
+        assertEquals(false, press.update(null))
+        assertEquals(false, press.update(-6.0))
+        assertEquals(true, press.isDown)
+        assertEquals(true, press.update(FingerCursor.RELEASE_ABOVE_MM))
+        assertEquals(false, press.isDown)
+    }
+
+    @Test
     fun `the face maps onto the screen's pixels by its width`() {
         val (x, y) = FingerCursor.toPx(FingerCursor.OnFace(0.0, 0.0, 0.0), 540, 1220)
         assertEquals(270f, x, 1e-3f)

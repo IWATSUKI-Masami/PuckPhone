@@ -85,7 +85,16 @@ class PhoneScreenView(
         if (guiding) return guideFelt(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
-            pressing = isPrimaryPress(event)
+            liftTap()
+            pressing = false
+            if (!isPrimaryPress(event)) return true
+            // With the finger seen, the pad's click is a quick tap where the finger is: pressing the pad moves the
+            // finger (and the cursor) and takes a while, which the apps would take for a drag or a long press
+            if (fingerCursor != null) {
+                fingerTap()
+                return true
+            }
+            pressing = !isSamePress(event.eventTime)
         }
         if (!pressing) return true
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) pressing = false
@@ -113,7 +122,8 @@ class PhoneScreenView(
 
     /**
      * Where the hand tracking sees the fingertip over the puck's face, in this view's pixels; null when it sees none
-     * near. While set it is the cursor: clicks and swipes go there, wherever the pad's pointer is.
+     * near. While set it is the cursor: the pad's clicks become [fingerTap]s and swipes start there, wherever the
+     * pad's pointer is.
      */
     var fingerCursor: Pair<Float, Float>? = null
         set(value) {
@@ -122,12 +132,66 @@ class PhoneScreenView(
             if (!guiding && swipe == null && !pressing) fingers.showAt(value?.first, value?.second)
         }
 
+    /**
+     * The fingertip pressing on the film: a quick tap at [fingerCursor]. The hand tracking sees the finger come down
+     * and up only some time apart (a second or more), which the apps would take for a long press, so the tap is sent
+     * whole as the finger comes down and its lifting is not waited for.
+     */
+    fun fingerTap() {
+        val (x, y) = fingerCursor ?: return
+        val down = SystemClock.uptimeMillis()
+        if (guiding || pressing || isSamePress(down)) return
+        endSwipe()
+        val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f }
+        sendFinger(down, down, MotionEvent.ACTION_DOWN, coords)
+        fingers.showAt(x, y, pressed = true)
+        pressing = true
+        val lift = Runnable {
+            tapLift = null
+            sendFinger(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, coords)
+            pressing = false
+            fingers.showAt(fingerCursor?.first, fingerCursor?.second)
+        }
+        tapLift = lift
+        postDelayed(lift, FINGER_TAP_MS)
+    }
+
+    /** A finger's tap waiting to lift. */
+    private var tapLift: Runnable? = null
+
+    /** Lifts a finger's tap now, if one is down. */
+    private fun liftTap() {
+        val lift = tapLift ?: return
+        removeCallbacks(lift)
+        lift.run()
+    }
+
+    /** When the last press went to the app (uptime). */
+    private var lastPressMs = Long.MIN_VALUE / 2
+
+    /**
+     * While the finger cursor is shown, a press within [ONE_PRESS_MS] of the last one is the same press seen again
+     * (by the pad and by the finger), so a quick double tap is one tap; otherwise this one is noted as the last.
+     */
+    private fun isSamePress(now: Long): Boolean {
+        if (fingerCursor != null && now - lastPressMs < ONE_PRESS_MS) return true
+        lastPressMs = now
+        return false
+    }
+
+    private fun sendFinger(downTime: Long, eventTime: Long, action: Int, coords: MotionEvent.PointerCoords) {
+        val event = finger(downTime, eventTime, action, coords)
+        logPress("finger", action, coords.x, coords.y)
+        appLink.sendTouch(event)
+        event.recycle()
+    }
+
     private fun cursorX(pointerX: Float) = fingerCursor?.first ?: (pointerX + offsetX).coerceIn(0f, widthPx - 1f)
     private fun cursorY(pointerY: Float) = fingerCursor?.second ?: (pointerY + offsetY).coerceIn(0f, heightPx - 1f)
 
     /**
-     * Where a press goes: set at its down and kept till its lift, so the hand tracking's shake does not make a tap a
-     * drag; it follows the finger cursor only once that has moved past [DRAG_SLOP_PX] (a drag).
+     * Where a pad's press that began without [fingerCursor] goes: set at its down and kept till its lift; it follows
+     * the finger cursor, if one comes, only once that has moved past [DRAG_SLOP_PX] (a drag).
      */
     private var pressAt: Pair<Float, Float>? = null
 
@@ -217,6 +281,7 @@ class PhoneScreenView(
 
     /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
     fun resetPointer() {
+        liftTap()
         endSwipe()
         pressing = false
         offsetX = 0f
@@ -383,6 +448,10 @@ class PhoneScreenView(
         const val LOG_SCROLLS = 40
         /** The pointer leaving within this of the screen's edge has left it (a click "leaves" from inside). */
         const val EDGE_PX = 4f
+        /** How long a finger's tap is held on the app's screen (the apps take up to 300 ms as a tap). */
+        const val FINGER_TAP_MS = 80L
+        /** The pad's click and the finger seen touching come this close for one press (the hand tracking lags). */
+        const val ONE_PRESS_MS = 600L
         /** A press's finger cursor moving farther than this (about 3 mm on the face) makes it a drag. */
         const val DRAG_SLOP_PX = 28f
         /** No scroll for this long: the finger has left the pad. */

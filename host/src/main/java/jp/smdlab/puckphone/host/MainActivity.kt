@@ -78,6 +78,9 @@ class MainActivity : ComponentActivity() {
     /** When the hand tracking last saw a fingertip over the puck's face (uptime). */
     private var fingerSeenMs = Long.MIN_VALUE / 2
     private var fingerLogMs = Long.MIN_VALUE / 2
+    private val fingerPress = FingerCursor.Press()
+    /** When Clear align was first pressed (uptime): a second press soon after clears. */
+    private var clearAskedMs = Long.MIN_VALUE / 2
     /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
     private var capturingForGuide = false
     /** The guide in the main window while aligning by finger. */
@@ -285,6 +288,8 @@ class MainActivity : ComponentActivity() {
             // A frame or two without the fingertip (hidden by the hand) keeps the cursor where it was
             phone.fingerCursor = null
         }
+        // After the cursor: the tap goes where the finger is now
+        if (fingerPress.update(at?.aboveMm) && fingerPress.isDown) phone.fingerTap()
     }
 
     /** Every 2 s while a hand is seen: where its fingertips are on the face, and whether the cursor is on. */
@@ -502,6 +507,13 @@ class MainActivity : ComponentActivity() {
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
             addView(button("Clear align") {
+                // Twice within a few seconds: the pad's pointer, moved far by the pad, may click it unmeant
+                val now = SystemClock.uptimeMillis()
+                if (now - clearAskedMs > CLEAR_AGAIN_MS) {
+                    clearAskedMs = now
+                    return@button log("指で合わせた結果を消すなら、${CLEAR_AGAIN_MS / 1000} 秒以内にもう一度押す")
+                }
+                clearAskedMs = Long.MIN_VALUE / 2
                 fingerAlign.stop()
                 FingerAlign.saveFit(this@MainActivity, CameraCalibration.isGenericStart(this@MainActivity), null)
                 log("指で合わせた結果を消した")
@@ -579,6 +591,7 @@ class MainActivity : ComponentActivity() {
         /** The finger cursor stays this long after the fingertip is lost. */
         private const val FINGER_KEPT_MS = 300L
         private const val FINGER_LOG_MS = 2000L
+        private const val CLEAR_AGAIN_MS = 3000L
         const val PHONE_WIDTH_PX = 540
         const val PHONE_HEIGHT_PX = 1220
         private const val PHONE_WIDTH_M = 0.116f

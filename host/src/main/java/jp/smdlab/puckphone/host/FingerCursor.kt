@@ -52,6 +52,34 @@ object FingerCursor {
         return x.toFloat() to y.toFloat()
     }
 
+    /**
+     * A press by the fingertip itself: the pad's clicks reach the puck screen only while the system pointer is over
+     * it, which it seldom is (the pad moves it far), so the finger coming down onto the film presses and lifting it
+     * releases, with a gap between the two heights against the hand tracking's shake.
+     */
+    class Press(private val downBelowMm: Double = PRESS_BELOW_MM, private val upAboveMm: Double = RELEASE_ABOVE_MM) {
+        var isDown = false
+            private set
+
+        /** The fingertip's height over the film now (null: no finger over the face); true when [isDown] changed. */
+        fun update(aboveMm: Double?): Boolean {
+            // No finger seen (hidden, or read too deep) keeps the state: it must be seen lifted to press again
+            val down = when {
+                aboveMm == null -> isDown
+                isDown -> aboveMm < upAboveMm
+                else -> aboveMm < downBelowMm
+            }
+            if (down == isDown) return false
+            isDown = down
+            return true
+        }
+    }
+
+    /** A fingertip read this far into the puck is touching (a touching one reads 1 to 13 mm in). */
+    const val PRESS_BELOW_MM = -4.0
+    /** And lifted once read this far above the film. */
+    const val RELEASE_ABOVE_MM = 6.0
+
     private const val MM_PER_M = 1000.0
     private const val HALF_WIDTH_MM = PuckFilm.FACE_WIDTH_MM / 2
     private const val HALF_HEIGHT_MM = PuckFilm.FACE_HEIGHT_MM / 2
@@ -63,10 +91,10 @@ object FingerCursor {
     /** Higher than this over the film, the finger is not about to touch: no cursor. */
     const val MAX_ABOVE_MM = 30.0
     /**
-     * Below the film by this much still counts: the tracking puts a touching finger 5 to 15 mm into the puck (the
-     * holding hand is left out by its palm instead).
+     * Below the film by this much still counts: the tracking puts a touching finger up to about 30 mm into the puck
+     * when pressed hard (the holding hand is left out by its palm instead).
      */
-    const val MIN_ABOVE_MM = -20.0
+    const val MIN_ABOVE_MM = -35.0
     /** A pointing hand's palm is at least this far above the film; a lower one is the hand holding the puck. */
     const val PALM_MIN_ABOVE_M = 0.02
 }
