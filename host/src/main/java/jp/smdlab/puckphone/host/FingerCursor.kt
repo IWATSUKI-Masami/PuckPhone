@@ -61,6 +61,11 @@ object FingerCursor {
         var isDown = false
             private set
 
+        /** Lifted, whatever was seen: the finger is lost. */
+        fun reset() {
+            isDown = false
+        }
+
         /** The fingertip's height over the film now (null: no finger over the face); true when [isDown] changed. */
         fun update(aboveMm: Double?): Boolean {
             // No finger seen (hidden, or read too deep) keeps the state: it must be seen lifted to press again

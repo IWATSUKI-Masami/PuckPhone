@@ -85,6 +85,8 @@ class PhoneScreenView(
         if (guiding) return guideFelt(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
+            // A slide by the fingertip has the app's finger down: the pad's press is the same touch
+            if (slideDownTime != 0L) return true
             liftTap()
             pressing = false
             if (!isPrimaryPress(event)) return true
@@ -137,8 +139,8 @@ class PhoneScreenView(
      * and up only some time apart (a second or more), which the apps would take for a long press, so the tap is sent
      * whole as the finger comes down and its lifting is not waited for.
      */
-    fun fingerTap() {
-        val (x, y) = fingerCursor ?: return
+    fun fingerTap(at: Pair<Float, Float>? = fingerCursor) {
+        val (x, y) = at ?: return
         val down = SystemClock.uptimeMillis()
         if (guiding || pressing || isSamePress(down)) return
         endSwipe()
@@ -154,6 +156,39 @@ class PhoneScreenView(
         }
         tapLift = lift
         postDelayed(lift, FINGER_TAP_MS)
+    }
+
+    private var slideDownTime = 0L
+
+    /** One step of the fingertip's press on the film ([FingerStroke]): a tap, or a slide's finger on the app's screen. */
+    fun fingerStroke(out: FingerStroke.Out) {
+        if (guiding) return
+        val now = SystemClock.uptimeMillis()
+        fun coords(x: Float, y: Float) = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f }
+        when (out) {
+            is FingerStroke.Out.Tap -> fingerTap(out.x to out.y)
+            is FingerStroke.Out.Down -> {
+                if (pressing || isSamePress(now)) return
+                liftTap()
+                endSwipe()
+                slideDownTime = now
+                pressing = true
+                sendFinger(now, now, MotionEvent.ACTION_DOWN, coords(out.x, out.y))
+                fingers.showAt(out.x, out.y, pressed = true)
+            }
+            is FingerStroke.Out.Move -> {
+                if (slideDownTime == 0L) return
+                sendFinger(slideDownTime, now, MotionEvent.ACTION_MOVE, coords(out.x, out.y))
+                fingers.showAt(out.x, out.y, pressed = true)
+            }
+            is FingerStroke.Out.Up -> {
+                if (slideDownTime == 0L) return
+                sendFinger(slideDownTime, now, MotionEvent.ACTION_UP, coords(out.x, out.y))
+                slideDownTime = 0L
+                pressing = false
+                fingers.showAt(fingerCursor?.first, fingerCursor?.second)
+            }
+        }
     }
 
     /** A finger's tap waiting to lift. */
@@ -282,6 +317,12 @@ class PhoneScreenView(
     /** Lifts any finger and puts the cursor back on the pointer: the screen is gone or shows another app. */
     fun resetPointer() {
         liftTap()
+        if (slideDownTime != 0L) {
+            val now = SystemClock.uptimeMillis()
+            val coords = MotionEvent.PointerCoords().apply { pressure = 1f; size = 1f }
+            sendFinger(slideDownTime, now, MotionEvent.ACTION_CANCEL, coords)
+            slideDownTime = 0L
+        }
         endSwipe()
         pressing = false
         offsetX = 0f

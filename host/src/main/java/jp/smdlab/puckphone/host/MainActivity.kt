@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var fingerSeenMs = Long.MIN_VALUE / 2
     private var fingerLogMs = Long.MIN_VALUE / 2
     private val fingerPress = FingerCursor.Press()
+    private val fingerStroke = FingerStroke()
     /** When Clear align was first pressed (uptime): a second press soon after clears. */
     private var clearAskedMs = Long.MIN_VALUE / 2
     /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
@@ -290,7 +291,17 @@ class MainActivity : ComponentActivity() {
             phone.fingerCursor = null
         }
         // After the cursor: the tap goes where the finger is now
-        if (fingerPress.update(at?.aboveMm) && fingerPress.isDown) phone.fingerTap()
+        val cursor = phone.fingerCursor
+        val strokes = when {
+            // The finger lost for good (or aligning): whatever it pressed lifts
+            cursor == null && fingerPress.isDown -> fingerPress.reset().let { fingerStroke.release() }
+            fingerPress.update(at?.aboveMm) -> if (fingerPress.isDown && cursor != null) {
+                fingerStroke.press(now, cursor.first, cursor.second)
+            } else fingerStroke.release()
+            fingerPress.isDown -> fingerStroke.frame(now, cursor?.first, cursor?.second)
+            else -> emptyList()
+        }
+        strokes.forEach(phone::fingerStroke)
     }
 
     /** Every 2 s while a hand is seen: where its fingertips are on the face, and whether the cursor is on. */
