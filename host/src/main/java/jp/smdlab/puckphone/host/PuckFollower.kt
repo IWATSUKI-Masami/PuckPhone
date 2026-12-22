@@ -126,6 +126,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private val patternFacing = GyroFacing()
     /** Which pattern film [patternLead] and [patternFacing] are of. */
     private var ledFilm: Int? = null
+    private var coverLogMs = 0L
     private val record = PoseRecord()
     private var session: Session? = null
     /** Loading OpenCV and the calibration (off the main thread), then starting; null when stopped. */
@@ -314,7 +315,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     }
 
     /** The system sees the pattern film in this frame: on the main thread. */
-    private fun onFace(faceToWorld: Rigid, film: Int, isNew: Boolean) {
+    private fun onFace(faceToWorld: Rigid, film: Int, isNew: Boolean, coverToWorld: Rigid?) {
         val now = SystemClock.uptimeMillis()
         // From one film to another is no movement of the puck
         if (film != ledFilm) {
@@ -322,15 +323,33 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             patternFacing.clear()
         }
         ledFilm = film
+        val gyroThen = gyro.at(SystemClock.elapsedRealtimeNanos() - POSE_LATE_NANOS)
         if (isNew) {
             patternLead.add(now, faceToWorld)
-            gyro.at(SystemClock.elapsedRealtimeNanos() - POSE_LATE_NANOS)?.let { patternFacing.add(now, faceToWorld, it) }
+            gyroThen?.let { patternFacing.add(now, faceToWorld, it) }
+        }
+        val opening = coverToWorld?.let { cover ->
+            // Against the face as the gyro had it when the film was seen: the system's own may be tipped
+            openingOf(gyroThen?.let { patternFacing.turned(faceToWorld, it) } ?: faceToWorld, cover, now)
         }
         if (record.isOn) record.add(now, isNew, faceToWorld, gyro.now())
         val headToWorld = head.get() ?: return
         val faceToHead = headToWorld.inverse() * faceToWorld
         latestSeen.set(OnPuck(faceToWorld * PANEL_TO_FACE, faceToHead * PANEL_TO_FACE, faceToHead, headToWorld,
-            (PuckFilm.FACE_WIDTH_MM / MM_PER_M).toFloat(), markers = 0, now))
+            (PuckFilm.FACE_WIDTH_MM / MM_PER_M).toFloat(), markers = 0, now, coverOpeningDeg = opening))
+    }
+
+    /** How far the folio cover is open, by its pattern film; null when its pose cannot be a hinged cover's. */
+    private fun openingOf(faceToWorld: Rigid, coverToWorld: Rigid, now: Long): Float? {
+        val opening = Folio.openingDeg(faceToWorld, coverToWorld)
+        val offHinge = Folio.offHingeDeg(faceToWorld, coverToWorld)
+        val isHinged = offHinge <= Folio.MAX_OFF_HINGE_DEG
+        if (now - coverLogMs >= LOG_EVERY_MS) {
+            coverLogMs = now
+            log(if (isHinged) "追跡：フタの開き %.0f°（蝶番からのずれ %.0f°）".format(opening, offHinge)
+                else "追跡：フタの絵柄は見えるが、縦の向きがパックと %.0f° 違うので使わない".format(offHinge))
+        }
+        return opening.takeIf { isHinged }
     }
 
     /** On the camera thread. [taken]: when, as elapsed realtime; null when not known. */

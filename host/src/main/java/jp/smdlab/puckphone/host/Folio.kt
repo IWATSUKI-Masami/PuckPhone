@@ -56,6 +56,18 @@ object Folio {
         return (180.0 - Math.toDegrees(kotlin.math.acos(cos))).toFloat()
     }
 
+    /**
+     * How far the cover's film is from lying along the hinge as the puck's does (°): the angle between their long
+     * axes, which the hinge keeps parallel at every opening. Large: a pose the wrong way, or a film stuck otherwise.
+     */
+    fun offHingeDeg(faceToX: Rigid, coverToX: Rigid): Float {
+        val cos = (0 until 3).sumOf { faceToX.rotation[it * 3 + 1] * coverToX.rotation[it * 3 + 1] }.coerceIn(-1.0, 1.0)
+        return Math.toDegrees(kotlin.math.acos(cos)).toFloat()
+    }
+
+    /** More than this off the hinge, the cover's angle is not used. */
+    const val MAX_OFF_HINGE_DEG = 25f
+
     /** Below this the cover is (nearly) closed over the puck: its screen is not shown. */
     const val SHOWN_FROM_DEG = 15f
 

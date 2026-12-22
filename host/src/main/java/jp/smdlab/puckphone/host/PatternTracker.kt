@@ -34,13 +34,14 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
     private var seenFrames = 0
     private var newPoses = 0
     private var lastSeen: Rigid? = null
+    private var lastCover: Rigid? = null
 
     /**
      * Gives [onFace] the puck's face in the world (perception space) every frame it is tracked, by which film
-     * (its index), and whether the system has a new pose or repeats its last, until cancelled;
-     * returns, having said why, when it cannot start.
+     * (its index), and whether the system has a new pose or repeats its last; and a folio cover's inside in the world,
+     * when it has a new pose too. Until cancelled; returns, having said why, when it cannot start.
      */
-    suspend fun follow(s: Session, onFace: (Rigid, Int, Boolean) -> Unit) {
+    suspend fun follow(s: Session, onFace: (Rigid, Int, Boolean, cover: Rigid?) -> Unit) {
         val database = images ?: load()?.also { images = it } ?: return
         if (!configure(s, database)) return
         val tracked = found?.takeIf { session === s } ?: AugmentedImage.subscribe(s).also { found = it; session = s }
@@ -54,9 +55,14 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
             val film = puckFilm(states.map { it.index }, followed)?.let { index -> states.first { it.index == index } }
             val image = film?.centerPose?.toRigid()
             val isNew = image != null && (film.index != followed || !image.isSameAs(lastSeen))
+            // Only a new one: a pose left from before, once the cover is out of sight, says nothing of it now. Compared
+            // also while the puck is out of sight, or the old pose would seem new when the puck is back
+            val terrazzo = states.firstOrNull { it.index == FilmPattern.TERRAZZO.ordinal }?.centerPose?.toRigid()
+            val newCover = terrazzo?.takeIf { coverFilm(film?.index) != null && !it.isSameAs(lastCover) }
+            if (terrazzo != null) lastCover = terrazzo
             if (image != null) {
                 followed = film.index
-                onFace(FilmPattern.faceToWorld(image), film.index, isNew)
+                onFace(FilmPattern.faceToWorld(image), film.index, isNew, newCover?.let(FilmPattern::faceToWorld))
             }
             lastSeen = image
             count(image != null, isNew, all)
@@ -140,5 +146,8 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
             val starry = FilmPattern.STARRY.ordinal
             return if (starry in inView || followed == starry) starry.takeIf { it in inView } else inView.firstOrNull()
         }
+
+        /** The film on a folio cover's inside, while [puck] is the puck's: the terrazzo one beside the starry one. */
+        fun coverFilm(puck: Int?): Int? = FilmPattern.TERRAZZO.ordinal.takeIf { puck == FilmPattern.STARRY.ordinal }
     }
 }

@@ -47,4 +47,11 @@ class FilmPatternTest {
         assertEquals(terrazzo, PatternTracker.puckFilm(listOf(terrazzo), followed = null))
         assertEquals(null, PatternTracker.puckFilm(emptyList(), followed = null))
     }
+
+    @Test
+    fun `the terrazzo film is a cover's only beside the starry one`() {
+        assertEquals(FilmPattern.TERRAZZO.ordinal, PatternTracker.coverFilm(FilmPattern.STARRY.ordinal))
+        assertEquals(null, PatternTracker.coverFilm(FilmPattern.TERRAZZO.ordinal))
+        assertEquals(null, PatternTracker.coverFilm(null))
+    }
 }

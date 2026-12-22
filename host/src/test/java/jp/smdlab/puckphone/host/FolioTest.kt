@@ -29,6 +29,14 @@ class FolioTest {
     }
 
     @Test
+    fun `a cover on the hinge stays along it however far open, and one turned in its plane does not`() {
+        for (deg in listOf(0.0, 45.0, 90.0, 180.0)) assertEquals(0f, Folio.offHingeDeg(turned(0.0), turned(deg)), 1e-3f)
+        val half = Math.toRadians(20.0)
+        val aside = Rigid.fromQuaternion(0.0, 0.0, kotlin.math.sin(half), kotlin.math.cos(half), DoubleArray(3))
+        assertEquals(40f, Folio.offHingeDeg(turned(0.0), aside), 1e-3f)
+    }
+
+    @Test
     fun `seen, the cover's angle is followed smoothly, and the button's target moves with it`() {
         val dial = Folio.Dial()
         repeat(30) { dial.follow(100f) }
