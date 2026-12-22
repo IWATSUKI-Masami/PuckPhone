@@ -98,6 +98,42 @@ class FingerCursorTest {
     }
 
     @Test
+    fun `on a pattern film a light touch presses, again and again, and hovering or its shake does not`() {
+        val press = FingerCursor.Press(FingerCursor.Press.Limits.PATTERN)
+        press.update(12.0)
+        assertEquals(false, press.update(2.0)) // hovering just over a key
+        assertEquals(true, press.update(-1.0))
+        assertEquals(false, press.update(1.5)) // the shake of a finger held there
+        assertEquals(true, press.update(4.0))
+        assertEquals(true, press.update(-0.5))
+        assertEquals(true, press.isDown)
+    }
+
+    @Test
+    fun `an approach that turns away without pressing is told once, with its lowest`() {
+        val press = FingerCursor.Press(FingerCursor.Press.Limits.PATTERN)
+        press.update(15.0)
+        press.update(2.0)
+        press.update(3.0)
+        assertEquals(null, press.missedMm)
+        press.update(7.0)
+        assertEquals(2.0, press.missedMm!!, 0.0)
+        press.update(8.0)
+        assertEquals(null, press.missedMm)
+    }
+
+    @Test
+    fun `a finger lifting from a press is no missed approach`() {
+        val press = FingerCursor.Press(FingerCursor.Press.Limits.PATTERN)
+        press.update(12.0)
+        assertEquals(true, press.update(-1.0))
+        assertEquals(true, press.update(3.6))
+        press.update(3.8)
+        press.update(10.0)
+        assertEquals(null, press.missedMm)
+    }
+
+    @Test
     fun `the face maps onto the screen's pixels by its width`() {
         val (x, y) = FingerCursor.toPx(FingerCursor.OnFace(0.0, 0.0, 0.0), 540, 1220)
         assertEquals(270f, x, 1e-3f)

@@ -178,8 +178,12 @@ class PhoneScreenView(
         event.recycle()
     }
 
+    /** The fingertip's height over the film now, for the log: a click of the pad shows how a touching finger reads. */
+    var fingerAboveMm: Double? = null
+
     /** The pad's click while the finger is seen: a tap at the finger, the surest press there is. */
     private fun padTap(at: Pair<Float, Float>) {
+        log("パッドのクリック：指の高さ ${fingerAboveMm?.let { "%.1f mm".format(it) } ?: "不明"}")
         if (slideDownTime != 0L) {
             // Just begun, a slide is this same touch; a keyboard's click is a key, and an old slide was no slide
             val isSameTouch = SystemClock.uptimeMillis() - slideDownTime < PressFilter.ONE_PRESS_MS

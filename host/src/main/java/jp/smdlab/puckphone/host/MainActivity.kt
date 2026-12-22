@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     /** When the hand tracking last saw a fingertip over the puck's face (uptime). */
     private var fingerSeenMs = Long.MIN_VALUE / 2
     private var fingerLogMs = Long.MIN_VALUE / 2
-    private val fingerPress = FingerCursor.Press()
+    private var fingerPress = pressFor(PuckFollower.Film.PATTERN)
     private val fingerStroke = FingerStroke()
     private val steadyCursor = SteadyCursor()
     /** When Clear align was first pressed (uptime): a second press soon after clears. */
@@ -140,7 +140,10 @@ class MainActivity : ComponentActivity() {
     private fun switchFilm() {
         fingerAlign.stop()
         follower.stop()
-        log("フィルム：${follower.nextFilm().label}")
+        val film = follower.nextFilm()
+        fingerStroke.release().forEach(phone::fingerStroke)
+        fingerPress = pressFor(film)
+        log("フィルム：${film.label}")
         if (!askForPermissions()) startFollowing() // else once they are answered
     }
 
@@ -362,7 +365,12 @@ class MainActivity : ComponentActivity() {
             else -> emptyList()
         }
         strokes.forEach(phone::fingerStroke)
+        fingerPress.missedMm?.let { log("指先：押さずに離れた（一番低くて %.1f mm）".format(it)) }
+        phone.fingerAboveMm = at?.aboveMm
     }
+
+    private fun pressFor(film: PuckFollower.Film) =
+        FingerCursor.Press(if (film == PuckFollower.Film.PATTERN) FingerCursor.Press.Limits.PATTERN else FingerCursor.Press.Limits.ARUCO)
 
     /** Every 2 s while a hand is seen: where its fingertips are on the face, and whether the cursor is on. */
     private fun logFingerCursor(now: Long, onPuck: PuckFollower.OnPuck?, at: FingerCursor.OnFace?) {

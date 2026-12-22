@@ -60,7 +60,27 @@ object FingerCursor {
      * 2026-12-22), so lifting is also a rise from the lowest height seen in the press, and pressing needs a drop
      * from the highest seen since the last one.
      */
-    class Press(private val downBelowMm: Double = PRESS_BELOW_MM, private val upAboveMm: Double = RELEASE_ABOVE_MM) {
+    class Press(private val limits: Limits = Limits.ARUCO) {
+        /**
+         * Pressed below [belowMm] after a drop of [dropMm] from the highest; lifted above [releaseMm] or by a rise of
+         * [riseMm] from the lowest.
+         */
+        enum class Limits(val belowMm: Double, val releaseMm: Double, val riseMm: Double, val dropMm: Double) {
+            /** A touching finger reads 1 to 13 mm in, a held one within about 3 mm. */
+            ARUCO(PRESS_BELOW_MM, RELEASE_ABOVE_MM, LIFT_RISE_MM, PRESS_DROP_MM),
+
+            /**
+             * On a pattern film a touching finger reads much less deep: about 1 mm in when the pad clicked, 4 to 7 at
+             * most, and typing at -1 to 5 mm never pressed with ArUco's limit (device, 2026-12-22).
+             */
+            PATTERN(belowMm = 1.0, releaseMm = 6.0, riseMm = 4.5, dropMm = 4.0),
+        }
+
+        /** The lowest height of an approach that turned away without pressing, once: for the log. */
+        var missedMm: Double? = null
+            private set
+        private var approachMm: Double? = null
+
         var isDown = false
             private set
         /** The lowest height in this press, or the highest since the last one; null before any is seen. */
@@ -70,29 +90,47 @@ object FingerCursor {
         fun reset() {
             isDown = false
             extremeMm = null
+            approachMm = null
+            missedMm = null
         }
 
         /** The fingertip's height over the film now (null: no finger over the face); true when [isDown] changed. */
         fun update(aboveMm: Double?): Boolean {
             // No finger seen (hidden, or read too deep) keeps the state: it must be seen lifted to press again
+            missedMm = null
             if (aboveMm == null) return false
             val extreme = extremeMm
             val down = if (isDown) {
-                aboveMm < upAboveMm && (extreme == null || aboveMm < extreme + LIFT_RISE_MM)
+                aboveMm < limits.releaseMm && (extreme == null || aboveMm < extreme + limits.riseMm)
             } else {
                 // A finger first seen low may be hovering: it is to be seen coming down
-                aboveMm < downBelowMm && extreme != null && aboveMm <= extreme - PRESS_DROP_MM
+                aboveMm < limits.belowMm && extreme != null && aboveMm <= extreme - limits.dropMm
             }
             if (down != isDown) {
                 isDown = down
                 extremeMm = aboveMm
+                approachMm = null
                 return true
             }
+            if (!isDown && extreme != null) noteApproach(aboveMm, extreme)
             extremeMm = if (extreme == null) aboveMm else if (isDown) minOf(extreme, aboveMm) else maxOf(extreme, aboveMm)
             return false
         }
+
+        private fun noteApproach(aboveMm: Double, highestMm: Double) {
+            val lowest = approachMm
+            if (lowest != null && aboveMm >= lowest + limits.riseMm) {
+                missedMm = lowest
+                approachMm = null
+            } else if (aboveMm < NEAR_MISS_MM && (lowest != null || aboveMm <= highestMm - limits.dropMm)) {
+                // Come down as for a press: a finger just lifted from one is still low
+                approachMm = minOf(lowest ?: aboveMm, aboveMm)
+            }
+        }
     }
 
+    /** An approach this low that did not press may have been meant as a press. */
+    const val NEAR_MISS_MM = 5.0
     /** A fingertip read this far into the puck is touching (a touching one reads 1 to 13 mm in). */
     const val PRESS_BELOW_MM = -4.0
     /** And lifted once read this far above the film. */
