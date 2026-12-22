@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="PuckPhone Sample"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- Try it on an ordinary phone -->
+        <activity
+            android:name=".PreviewActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The PuckPhone app: the host finds it by the action and shows the label -->
+        <service
+            android:name=".LevelAppService"
+            android:exported="true"
+            android:label="水準器">
+            <intent-filter>
+                <action android:name="jp.smdlab.puckphone.PHONE_APP" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SPACE_SCREEN"
+                android:value="1280x720" />
+        </service>
+    </application>
+</manifest>

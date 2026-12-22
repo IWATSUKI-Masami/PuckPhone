@@ -9,6 +9,9 @@ import jp.smdlab.puckphone.demo.maze.MazeView
 import jp.smdlab.puckphone.demo.album.AlbumApp
 import jp.smdlab.puckphone.demo.folio.FolioApp
 import jp.smdlab.puckphone.demo.video.VideoApp
+import jp.smdlab.puckphone.sdk.PuckHost
+import jp.smdlab.puckphone.sdk.PuckPhoneApp
+import jp.smdlab.puckphone.sdk.PuckPhoneAppService
 
 /** D「パック迷路」: the board on the puck, its walls and ball standing on it in 3D. */
 class MazeApp : PuckPhoneApp {

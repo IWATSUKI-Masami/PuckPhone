@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import jp.smdlab.puckphone.sdk.PuckPhoneProtocol
 
 /**
  * Shows the one 3D model a phone app asked for: standing on the puck's screen, or large in space.

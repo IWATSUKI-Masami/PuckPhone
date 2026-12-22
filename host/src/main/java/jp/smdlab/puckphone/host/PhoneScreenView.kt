@@ -13,6 +13,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import jp.smdlab.puckphone.sdk.PuckPhoneProtocol
 
 /**
  * The phone screen shown on the puck: a SurfaceView that hosts a PuckPhone app's UI, with the

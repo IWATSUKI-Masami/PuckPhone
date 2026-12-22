@@ -8,7 +8,8 @@ import android.graphics.RectF
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
-import jp.smdlab.puckphone.demo.GravityListener
+import jp.smdlab.puckphone.sdk.GravityListener
+import jp.smdlab.puckphone.sdk.PuckHost
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -24,7 +25,7 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
      * The host, while the screen is on the puck: the walls and the ball are then stood on the screen in 3D, and
      * drawn here only as their footprints and the ball's shadow.
      */
-    var host: jp.smdlab.puckphone.demo.PuckHost? = null
+    var host: PuckHost? = null
         set(value) {
             field = value
             wallsShownFor = null
@@ -68,9 +69,9 @@ class MazeView(context: Context) : View(context), GravityListener, Choreographer
     }
 
     /** The world's gravity in the puck's frame (x right, y down the screen, z out of it), kept in the board's sideways frame. */
-    override fun onGravity(gravity: Vec3) {
+    override fun onGravity(x: Float, y: Float, z: Float) {
         // Into the board's sideways frame: its right is the screen's up, its down the screen's right
-        this.gravity = Vec3(-gravity.y, gravity.x, gravity.z)
+        gravity = Vec3(-y, x, z)
         lastGravityNanos = System.nanoTime()
     }
 

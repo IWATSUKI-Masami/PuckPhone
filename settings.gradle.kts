@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PuckPhone"
-include(":host", ":demoapp")
+include(":sdk", ":host", ":demoapp", ":sample")

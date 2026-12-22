@@ -35,7 +35,7 @@ import androidx.xr.scenecore.PanelEntity
 import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.SpatialCapability
 import androidx.xr.scenecore.scene
-import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
+import jp.smdlab.puckphone.sdk.PuckPhoneProtocol as P
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sin

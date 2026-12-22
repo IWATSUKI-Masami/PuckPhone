@@ -1,4 +1,4 @@
-package jp.smdlab.puckphone.demo
+package jp.smdlab.puckphone.sdk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

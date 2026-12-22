@@ -1,7 +1,8 @@
-package jp.smdlab.puckphone.host
+package jp.smdlab.puckphone.sdk
 
 /**
- * Messages between the PuckPhone host and a PuckPhone app (spike version; later a shared SDK).
+ * Messages between the PuckPhone host and a PuckPhone app, shared by both.
+ * An app written with [PuckPhoneAppService] needs none of it but the service's meta-data names.
  * The host binds the app's service (action [ACTION]) with a Messenger and talks with [android.os.Message]s.
  *
  * An app has a screen on the puck ([ROLE_PUCK]) and may have a second, larger one in space

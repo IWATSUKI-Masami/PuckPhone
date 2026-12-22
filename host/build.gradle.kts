@@ -21,6 +21,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":sdk"))
     implementation("androidx.xr.scenecore:scenecore:1.0.1")
     implementation("androidx.xr.runtime:runtime:1.0.0")
     // Following the real puck: the head's pose, and the film's ArUco markers in the camera

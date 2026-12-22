@@ -2,7 +2,7 @@ package jp.smdlab.puckphone.demo.video
 
 import android.content.Context
 import android.view.View
-import jp.smdlab.puckphone.demo.PuckPhoneApp
+import jp.smdlab.puckphone.sdk.PuckPhoneApp
 
 /**
  * F「動画プレーヤーのリモコン」: the video large in space, its remote on the puck. Floating

@@ -13,9 +13,9 @@ import android.util.Log
 import android.util.LruCache
 import android.util.Size
 import android.view.View
-import jp.smdlab.puckphone.demo.PuckHost
-import jp.smdlab.puckphone.demo.PuckPhoneApp
-import jp.smdlab.puckphone.demo.PuckPhoneProtocol
+import jp.smdlab.puckphone.sdk.ModelPlace
+import jp.smdlab.puckphone.sdk.PuckHost
+import jp.smdlab.puckphone.sdk.PuckPhoneApp
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -86,8 +86,8 @@ class AlbumApp(context: Context) : PuckPhoneApp {
             return
         }
         val (place, size) = when (where) {
-            AlbumEffect.Where.PUCK -> PuckPhoneProtocol.WHERE_PUCK to model.puckSizeM
-            AlbumEffect.Where.SPACE -> PuckPhoneProtocol.WHERE_SPACE to model.spaceSizeM
+            AlbumEffect.Where.PUCK -> ModelPlace.PUCK to model.puckSizeM
+            AlbumEffect.Where.SPACE -> ModelPlace.SPACE to model.spaceSizeM
         }
         host?.showModel(model.key, glb, place, size)
     }

@@ -2,7 +2,7 @@ package jp.smdlab.puckphone.demo.folio
 
 import android.content.Context
 import android.view.View
-import jp.smdlab.puckphone.demo.PuckPhoneApp
+import jp.smdlab.puckphone.sdk.PuckPhoneApp
 
 /**
  * 「手帳型ケースの 2 画面」: a cooking book on a folio case. Opened flat, the cover (left page) lists the

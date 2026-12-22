@@ -7,7 +7,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
-import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
+import jp.smdlab.puckphone.sdk.PuckPhoneProtocol as P
 
 /**
  * A screen that a PuckPhone app may draw besides the puck screen: the large one in space (the memo's

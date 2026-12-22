@@ -16,7 +16,7 @@ import android.os.RemoteException
 import android.view.MotionEvent
 import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.SurfaceView
-import jp.smdlab.puckphone.host.PuckPhoneProtocol as P
+import jp.smdlab.puckphone.sdk.PuckPhoneProtocol as P
 
 /** A screen's panel with no app drawn in it: dark, to show where it is. */
 val EMPTY_SCREEN: Int = android.graphics.Color.argb(255, 40, 40, 48)

@@ -26,7 +26,9 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 | モジュール | パッケージ | 中身 |
 |---|---|---|
 | `host` | `jp.smdlab.puckphone.host` | ホストアプリ。Jetpack XR SceneCore 1.0.1 で Full Space に入り、パックの比率のパネルを出す |
-| `demoapp` | `jp.smdlab.puckphone.demo` | 対応アプリのデモ2本（パック迷路・メモ）。`SurfaceControlViewHost` でホストのパネルに UI を描く。対応アプリは `PuckPhoneAppService` を継承し、`createScreen` で画面を返すだけでよい。ふつうのスマホで試せるプレビュー（ランチャーの「PuckPhone Demo」）付き |
+| `demoapp` | `jp.smdlab.puckphone.demo` | 対応アプリのデモ5本（パック迷路・メモ・動画・アルバム・手帳型ケース）。`SurfaceControlViewHost` でホストのパネルに UI を描く。ふつうのスマホで試せるプレビュー（ランチャーの「PuckPhone Demo」）付き |
+| `sdk` | —（ライブラリ） | 対応アプリを作るための SDK。`PuckPhoneAppService` を継承し、`createScreen` で画面を返すだけでよい。ホストとの通信の取り決めもここにあり、`host` も使う。使い方は [sdk/README.md](sdk/README.md) |
+| `sample` | `jp.smdlab.puckphone.sample` | SDK の最小のサンプル（水準器：傾き・タッチ・空間の画面） |
 
 ### 対応アプリとの通信（spike 版）
 
@@ -82,7 +84,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、85 件。host は `:host:testDebugUnitTest`、104 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh testDebugUnitTest`。demoapp 80 件、host 133 件、sdk 5 件、sample 5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|
@@ -239,7 +241,7 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 & $adb install -r demoapp\build\outputs\apk\debug\demoapp-debug.apk
 & $adb install -r host\build\outputs\apk\debug\host-debug.apk
 & $adb shell am start -n jp.smdlab.puckphone.host/.MainActivity
-& $adb logcat -s PuckPhone PuckPhoneDemo
+& $adb logcat -s PuckPhone PuckPhoneSdk PuckPhoneDemo
 ```
 
 ## 関連
