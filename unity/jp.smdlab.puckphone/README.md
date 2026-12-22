@@ -9,7 +9,7 @@ You need no XR package; the host takes care of XR.
 - Checked with: Unity 6000.6.11f1, URP, IL2CPP / ARM64, Vulkan
 - Checked on a real AURA: the puck, space and cover screens, touch, tilt, the cover's angle, `PopOut`, and 3D models in space.
   `Hover` and 3D models placed on the puck have not been checked on the device.
-- You need: Android Build Support, and PuckPhone (`host`) installed on the AURA
+- You need: Android Build Support, and PuckPhone (`host`) 0.2 or later installed on the AURA
 - There is also a Kotlin SDK, with matching features and names.
 
 ## Getting started
@@ -20,9 +20,11 @@ You need no XR package; the host takes care of XR.
 2. Switch to Android in **File > Build Profiles**.
 3. Press "Fix All" in **Edit > Project Settings > PuckPhone**. The app's name and the screen sizes are set here too.
 4. Add your scene to the Scene List in Build Profiles and build.
-5. Install the APK on the AURA and switch to it with PuckPhone's "Next app".
+5. Install the APK on the AURA and press its icon. PuckPhone starts behind it and shows this app alone on the puck.
+   "Close" in PuckPhone's bar ends it.
 
-The manifest entry is added automatically when you build.
+The manifest entries (the service and the icon) are added automatically when you build. If PuckPhone is not installed, the icon says that it is needed.
+Turn off **Open On Puck** in the settings to have the icon open Unity's ordinary window instead, for example to grant permissions.
 
 **Sample**: import "Ball Tray" from **Samples** in the Package Manager to see the main features (needs URP and the Input System).
 Put the `BallTray` scene first in the Scene List and build. To try the cover's screen too, set Cover Screen to 600 x 1300.
@@ -61,9 +63,10 @@ void Update()
 | `PopOut()` | Makes the screen in space pop out of the puck |
 | `ShowModel()` / `HideModel()` | Shows a 3D model (glb, up to 200,000 bytes, 0.01–3 m) on the puck or in space / removes them all |
 | `PutModel()` / `MoveModel()` | Puts a 3D model at a position on the screen / moves it. Up to 8 at once, names of 1–64 characters, positions within ±8192 px |
+| `Close()` | Ends the app and PuckPhone. Use it instead of `Application.Quit()`, and save first |
 
 Touch arrives as an ordinary touchscreen, so the Input System and uGUI buttons work as they are.
-In the Editor, or when the app is opened on its own, no values arrive and the calls do nothing.
+In the Editor, or when the app runs in its ordinary window, no values arrive and the calls do nothing.
 
 For `ShowModel`'s `glb`, rename the `.glb` file to `name.glb.bytes`, import it as a `TextAsset` and pass its `bytes`.
 
@@ -74,7 +77,7 @@ For `ShowModel`'s `glb`, rename the `.glb` file to `name.glb.bytes`, import it a
 - Keep the other screens' Canvases out of the cover camera's view (place them apart, or use layers).
 - The glasses are see-through, so black and dark colours look transparent. Use a bright background.
 - Unity runs as a service without an `Activity`. The soft keyboard, permission requests and plugins that expect an `Activity` (ads, sign-in and
-  so on) cannot be used. Get permissions when the app is opened on its own.
-- Switching to another app ends the whole Unity process. Save the data you want to keep often. Coming back starts it from the beginning (about 3 seconds).
+  so on) cannot be used. To get permissions, build once with Open On Puck off, open the app and grant them; they stay when you install the next build over it.
+- Closing the app or switching to another one ends the whole Unity process. Save the data you want to keep often. Coming back starts it from the beginning (about 3 seconds).
 - Do not enable XR plug-ins such as Android XR in this app.
 - Other apps installed on the AURA can also connect to the registered service.

@@ -14,6 +14,17 @@ package jp.smdlab.puckphone.sdk
  */
 object PuckPhoneProtocol {
     const val ACTION = "jp.smdlab.puckphone.PHONE_APP"
+
+    /**
+     * Activity action by which an app's icon asks the host ([HOST_PACKAGE]) to show that app alone:
+     * [EXTRA_SERVICE] is its service's flattened component name.
+     */
+    const val ACTION_OPEN = "jp.smdlab.puckphone.OPEN"
+    const val HOST_PACKAGE = "jp.smdlab.puckphone.host"
+    const val EXTRA_SERVICE = "jp.smdlab.puckphone.extra.SERVICE"
+    /** Meta-data of an icon ([PuckPhoneLauncherActivity] or an alias of it): the class name of the service it opens. */
+    const val META_SERVICE = "jp.smdlab.puckphone.SERVICE"
+
     /** Service meta-data: the space screen's size in px, "<width>x<height>". Absent = no space screen. */
     const val META_SPACE_SCREEN = "jp.smdlab.puckphone.SPACE_SCREEN"
     /** Service meta-data: the folio cover's screen size in px, "<width>x<height>" (portrait). Absent = none. */
@@ -71,6 +82,8 @@ object PuckPhoneProtocol {
     const val MSG_PUT_MODEL = 10
     /** app → host: move the model in the slot [KEY_MODEL_KEY] to [KEY_X], [KEY_Y], [KEY_Z] (as [MSG_PUT_MODEL]). */
     const val MSG_MOVE_MODEL = 11
+    /** app → host: the user is done with the app; the host closes, and the app's service with it. */
+    const val MSG_CLOSE = 12
 
     const val WHERE_PUCK = 0
     const val WHERE_SPACE = 1

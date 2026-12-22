@@ -14,6 +14,17 @@
             </intent-filter>
         </activity>
 
+        <!-- The icon: opens the app alone on the puck, through PuckPhone -->
+        <activity
+            android:name="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="水準器">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- The PuckPhone app: the host finds it by the action and shows the label -->
         <service
             android:name=".LevelAppService"

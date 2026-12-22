@@ -7,9 +7,10 @@ import androidx.xr.arcore.HandJointType
 import androidx.xr.arcore.TrackingState
 import androidx.xr.runtime.HandTrackingMode
 import androidx.xr.runtime.Session
-import androidx.xr.runtime.SessionConfigureSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
@@ -22,13 +23,14 @@ class Fingertips(
     private val activity: ComponentActivity,
     private val log: (String) -> Unit,
 ) {
-    private val jobs = ArrayList<Job>()
+    /** Turning the hand tracking on, then following both hands. */
+    private var job: Job? = null
     /** Each hand's (index fingertip, palm), read together so a frame never pairs one hand's old and new joints. */
     private val hands = listOf(AtomicReference<Pair<DoubleArray, DoubleArray?>?>(null), AtomicReference<Pair<DoubleArray, DoubleArray?>?>(null))
     private var session: Session? = null
 
     val isRunning: Boolean
-        get() = jobs.isNotEmpty()
+        get() = job != null
 
     /** The tips seen now, in the world. */
     fun inWorld(): List<DoubleArray> = hands.mapNotNull { it.get()?.first }
@@ -36,38 +38,41 @@ class Fingertips(
     /** Each hand seen now, in the world: its index fingertip and its palm's centre (null when not seen). */
     fun handsInWorld(): List<Pair<DoubleArray, DoubleArray?>> = hands.mapNotNull { it.get() }
 
-    /** Turns the hand tracking on and follows both tips; false (and says why) when it cannot. */
+    /** Turns the hand tracking on and follows both tips; false (and says why) when it may not. */
     fun start(s: Session): Boolean {
         if (isRunning) return true
         if (activity.checkSelfPermission(HAND_TRACKING) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             log("手の追跡：許可が無い（adb shell pm grant jp.smdlab.puckphone.host $HAND_TRACKING）")
             return false
         }
-        val configured = runCatching { s.configure(s.config.copy(handTracking = HandTrackingMode.BOTH)) }
-            .getOrElse { e -> log("手の追跡：設定できない: $e"); return false }
-        if (configured !is SessionConfigureSuccess) {
-            log("手の追跡：設定できない: $configured")
-            return false
-        }
         session = s
-        listOf(Hand.left(s), Hand.right(s)).forEachIndexed { i, hand -> if (hand != null) jobs += follow(hand, hands[i]) }
-        if (jobs.isEmpty()) {
-            log("手の追跡：手が無い")
-            stop()
-            return false
-        }
+        // Lazy: [job] is set before it may fail and stop
+        val following = activity.lifecycleScope.launch(start = CoroutineStart.LAZY) { followBoth(s) }
+        job = following
+        following.start()
         return true
     }
 
+    private suspend fun followBoth(s: Session) {
+        val failure = SessionSettings.change(s) { it.copy(handTracking = HandTrackingMode.BOTH) }
+        if (failure != null) {
+            log("手の追跡：設定できない: $failure")
+            return stop()
+        }
+        coroutineScope { listOf(Hand.left(s), Hand.right(s)).forEachIndexed { i, hand -> launch { follow(hand, hands[i]) } } }
+    }
+
     fun stop() {
-        jobs.forEach { it.cancel() }
-        jobs.clear()
+        job?.cancel()
+        job = null
         hands.forEach { it.set(null) }
-        session?.let { s -> runCatching { s.configure(s.config.copy(handTracking = HandTrackingMode.DISABLED)) } }
+        session?.let { s ->
+            SessionSettings.changeLater(s, { log("手の追跡：止められない: $it") }) { it.copy(handTracking = HandTrackingMode.DISABLED) }
+        }
         session = null
     }
 
-    private fun follow(hand: Hand, into: AtomicReference<Pair<DoubleArray, DoubleArray?>?>): Job = activity.lifecycleScope.launch {
+    private suspend fun follow(hand: Hand, into: AtomicReference<Pair<DoubleArray, DoubleArray?>?>) {
         try {
             hand.state.collect { state ->
                 val tracked = state.trackingState == TrackingState.TRACKING

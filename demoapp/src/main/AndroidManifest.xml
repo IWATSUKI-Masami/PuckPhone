@@ -18,6 +18,73 @@
             </intent-filter>
         </activity>
 
+        <!-- An icon for each app: opens it alone on the puck, through PuckPhone -->
+        <activity-alias
+            android:name=".MazeIcon"
+            android:targetActivity="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="パック迷路">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SERVICE"
+                android:value=".MazeAppService" />
+        </activity-alias>
+        <activity-alias
+            android:name=".MemoIcon"
+            android:targetActivity="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="メモ">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SERVICE"
+                android:value=".MemoAppService" />
+        </activity-alias>
+        <activity-alias
+            android:name=".VideoIcon"
+            android:targetActivity="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="動画">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SERVICE"
+                android:value=".VideoAppService" />
+        </activity-alias>
+        <activity-alias
+            android:name=".AlbumIcon"
+            android:targetActivity="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="飛び出すアルバム">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SERVICE"
+                android:value=".AlbumAppService" />
+        </activity-alias>
+        <activity-alias
+            android:name=".FolioIcon"
+            android:targetActivity="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+            android:exported="true"
+            android:label="手帳型ケースの 2 画面">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="jp.smdlab.puckphone.SERVICE"
+                android:value=".FolioAppService" />
+        </activity-alias>
+
         <!-- PuckPhone apps: the host binds these services and shows their UI on the puck. -->
         <service
             android:name=".MazeAppService"

@@ -77,5 +77,47 @@ namespace PuckPhone.Tests
             PuckPhoneManifest.SetService(application, "plain", Vector2Int.zero, Vector2Int.zero, PointerStyle.Ring);
             Assert.That(application.Descendants("meta-data"), Is.Empty);
         }
+
+        [Test]
+        public void TheIconOpensTheAppOnThePuckInsteadOfUnitysWindow()
+        {
+            var application = UnityApplication();
+            PuckPhoneManifest.SetIcon(application, "old", true);
+            PuckPhoneManifest.SetIcon(application, "new", true);
+            Assert.That(Icons(application), Is.EqualTo(new[] { "jp.smdlab.puckphone.unity.PuckPhoneLauncherActivity" }));
+            Assert.That(application.Elements("activity").Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TheIconOfUnitysWindowComesBack()
+        {
+            var application = UnityApplication();
+            PuckPhoneManifest.SetIcon(application, "app", true);
+            PuckPhoneManifest.SetIcon(application, "app", false);
+            Assert.That(application.ToString(), Is.EqualTo(UnityApplication().ToString()));
+        }
+
+        [Test]
+        public void WithTheSettingOffTheManifestIsLeftAsItIs()
+        {
+            // Without an icon of its own, on purpose
+            var application = UnityApplication();
+            application.Descendants("category").Remove();
+            var before = application.ToString();
+            PuckPhoneManifest.SetIcon(application, "app", false);
+            Assert.That(application.ToString(), Is.EqualTo(before));
+        }
+
+        /// <summary>As Unity generates it.</summary>
+        static XElement UnityApplication() => new("application", new XElement("activity",
+            new XAttribute(Android + "name", "com.unity3d.player.UnityPlayerActivity"),
+            new XElement("intent-filter",
+                new XElement("action", new XAttribute(Android + "name", "android.intent.action.MAIN")),
+                new XElement("category", new XAttribute(Android + "name", "android.intent.category.LAUNCHER")))));
+
+        /// <summary>The activities shown as icons.</summary>
+        static string[] Icons(XElement application) => application.Elements("activity")
+            .Where(a => a.Descendants("category").Any(c => (string)c.Attribute(Android + "name") == "android.intent.category.LAUNCHER"))
+            .Select(a => (string)a.Attribute(Android + "name")).ToArray();
     }
 }

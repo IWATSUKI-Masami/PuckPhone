@@ -29,6 +29,7 @@ val EMPTY_SCREEN: Int = android.graphics.Color.argb(255, 40, 40, 48)
  * @param onSpaceScreen called when an app is chosen, with its space screen's size in px, or null
  *   when it has none: the host shows, sizes or hides its space panel accordingly.
  * @param onCoverScreen the same for the folio cover's screen.
+ * @param onApp called when an app is chosen, with its name; null when there is none to show.
  */
 class PhoneAppConnection(
     private val context: Context,
@@ -36,6 +37,7 @@ class PhoneAppConnection(
     private val onSpaceScreen: (size: Pair<Int, Int>?) -> Unit = {},
     private val onRequest: (HostRequest) -> Unit = {},
     private val onCoverScreen: (size: Pair<Int, Int>?) -> Unit = {},
+    private val onApp: (name: String?) -> Unit = {},
 ) {
     /** One of the app's screens and the SurfaceView it is drawn into. */
     private class Slot(val role: Int) {
@@ -55,6 +57,14 @@ class PhoneAppConnection(
     private var remote: Messenger? = null
     private var bound = false
     private var appIndex = 0
+    /** The service asked for by an app's icon; null when the apps take turns. */
+    private var wanted: String? = null
+    /** The service bound now. */
+    private var chosen: String? = null
+    /** The service shown, or to be shown once connected. */
+    val app: String? get() = chosen ?: wanted
+    /** [connect] was called: the panels are there. */
+    private var isStarted = false
     private var spaceSize: Pair<Int, Int>? = null
     private var coverSize: Pair<Int, Int>? = null
     /** How the shown app wants the finger shown: [P.META_POINTER]'s value, null for the host's ring. */
@@ -75,13 +85,43 @@ class PhoneAppConnection(
             slots.values.forEach(::forget)
             log("app: disconnected")
         }
+
+        /** The app was updated or removed: this binding never comes back. */
+        override fun onBindingDied(name: ComponentName) {
+            log("app: binding died")
+            disconnect()
+            connect()
+        }
+    }
+
+    /**
+     * Shows the app whose [service] (flattened component name) is asked for, now or once connected.
+     * Null, when PuckPhone itself is opened, leaves the app shown now, and the apps take turns again.
+     */
+    fun open(service: String?) {
+        wanted = service
+        if (!isStarted || (remote != null && (service == null || service == chosen))) return
+        disconnect()
+        connect()
     }
 
     fun connect() {
+        isStarted = true
         val found = installedApps()
         log("app: ${found.size} PuckPhone app(s) installed: ${found.joinToString { it.name.substringAfterLast('.') }}")
-        if (found.isEmpty()) return
-        val info = found[appIndex.mod(found.size)]
+        val names = found.map { ComponentName(it.packageName, it.name).flattenToString() }
+        val index = AppChoice.index(names, wanted, appIndex)
+        if (index == null) {
+            log("app: none to show (wanted: $wanted)")
+            onSpaceScreen(null)
+            onCoverScreen(null)
+            onApp(null)
+            return
+        }
+        appIndex = index
+        chosen = names[index]
+        val info = found[index]
+        onApp(info.loadLabel(context.packageManager).toString())
         spaceSize = P.parseSize(info.metaData?.getString(P.META_SPACE_SCREEN))
         coverSize = P.parseSize(info.metaData?.getString(P.META_COVER_SCREEN))
         pointer = info.metaData?.getString(P.META_POINTER)
@@ -103,6 +143,7 @@ class PhoneAppConnection(
         if (remote != null) slots.keys.forEach { sendDetach(it) }
         if (bound) context.unbindService(connection)
         bound = false
+        chosen = null
         remote = null
         slots.values.forEach(::forget)
     }
@@ -110,6 +151,7 @@ class PhoneAppConnection(
     /** Shows the next installed PuckPhone app. */
     fun switchToNext() {
         disconnect()
+        wanted = null
         appIndex++
         connect() // onServiceConnected attaches it to the surfaces that are still there
     }
@@ -249,6 +291,7 @@ sealed interface HostRequest {
     data object PopOut : HostRequest
     class ShowModel(val key: String, val glb: ByteArray, val where: Int, val sizeM: Float) : HostRequest
     data object HideModel : HostRequest
+    data object Close : HostRequest
     class PutModel(val key: String, val glb: ByteArray, val x: Float, val y: Float, val z: Float) : HostRequest
     class MoveModel(val key: String, val x: Float, val y: Float, val z: Float) : HostRequest
 
@@ -257,6 +300,7 @@ sealed interface HostRequest {
         fun from(msg: Message, log: (String) -> Unit): HostRequest? = when (msg.what) {
             P.MSG_POP_OUT -> PopOut
             P.MSG_HIDE_MODEL -> HideModel
+            P.MSG_CLOSE -> Close
             P.MSG_SHOW_MODEL -> showModel(msg.data, log)
             P.MSG_PUT_MODEL -> putModel(msg.data, log)
             P.MSG_MOVE_MODEL -> moveModel(msg.data, log)

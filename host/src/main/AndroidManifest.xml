@@ -24,6 +24,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density">
             <property
                 android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
@@ -31,6 +32,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- An app's own icon asks for that app alone (the SDK's PuckPhoneLauncherActivity) -->
+            <intent-filter>
+                <action android:name="jp.smdlab.puckphone.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <!-- Makes a picture into a pattern film: a plain window in the home space, in a task of its own -->

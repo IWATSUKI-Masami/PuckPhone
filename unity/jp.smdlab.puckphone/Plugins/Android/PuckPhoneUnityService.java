@@ -47,6 +47,7 @@ public class PuckPhoneUnityService extends Service implements IUnityPlayerLifecy
     private static final int MSG_FOLD = 9;
     private static final int MSG_PUT_MODEL = 10;
     private static final int MSG_MOVE_MODEL = 11;
+    private static final int MSG_CLOSE = 12;
     /** The screens; Unity's display of each has the same index. */
     private static final int ROLE_PUCK = 0;
     private static final int ROLE_SPACE = 1;
@@ -102,6 +103,11 @@ public class PuckPhoneUnityService extends Service implements IUnityPlayerLifecy
 
     public static void moveModel(String key, float x, float y, float z) {
         send(MSG_MOVE_MODEL, place(key, x, y, z));
+    }
+
+    /** The user is done with the app: the host closes, and this service with it. */
+    public static void close() {
+        send(MSG_CLOSE, null);
     }
 
     private static Bundle place(String key, float x, float y, float z) {

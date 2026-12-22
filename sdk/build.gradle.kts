@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "jp.smdlab.puckphone"
-version = "0.1.0"
+version = "0.2.0"
 
 android {
     namespace = "jp.smdlab.puckphone.sdk"

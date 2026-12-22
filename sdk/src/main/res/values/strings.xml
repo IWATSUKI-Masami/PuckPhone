@@ -1,0 +1,4 @@
+<resources>
+    <string name="puckphone_needed">This app is shown on the puck by PuckPhone 0.2 or later. Please install PuckPhone, then open the app again.</string>
+    <string name="puckphone_no_service">This app has no PuckPhone service to open.</string>
+</resources>

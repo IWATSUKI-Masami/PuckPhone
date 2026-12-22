@@ -72,7 +72,7 @@ namespace PuckPhone.Editor
             var settings = PuckPhoneSettings.instance;
             settings.hideFlags &= ~HideFlags.NotEditable;
             var edited = new SerializedObject(settings);
-            foreach (var name in new[] { "label", "spaceScreen", "coverScreen", "pointer" })
+            foreach (var name in new[] { "label", "spaceScreen", "coverScreen", "pointer", "openOnPuck" })
                 EditorGUILayout.PropertyField(edited.FindProperty(name));
             if (edited.ApplyModifiedProperties()) settings.Save();
 

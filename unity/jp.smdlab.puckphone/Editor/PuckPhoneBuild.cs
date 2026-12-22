@@ -32,6 +32,7 @@ namespace PuckPhone.Editor
             var settings = PuckPhoneSettings.instance;
             var label = string.IsNullOrWhiteSpace(settings.label) ? Application.productName : settings.label;
             PuckPhoneManifest.SetService(application, label, settings.spaceScreen, settings.coverScreen, settings.pointer);
+            PuckPhoneManifest.SetIcon(application, label, settings.openOnPuck);
             manifest.Save(file);
             KeepFromShrinking(Path.Combine(path, "proguard-unity.txt"));
         }

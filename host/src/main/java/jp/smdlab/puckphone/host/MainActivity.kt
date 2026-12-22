@@ -1,8 +1,11 @@
 package jp.smdlab.puckphone.host
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -50,6 +53,9 @@ import kotlin.math.sin
 class MainActivity : ComponentActivity() {
 
     private lateinit var logView: TextView
+    private lateinit var bar: ControlBar
+    /** The buttons and the log for testing, hidden until asked for. */
+    private lateinit var tools: View
     private lateinit var phone: PhoneScreenView
     private var session: Session? = null
     private var phonePanel: PanelEntity? = null
@@ -79,7 +85,7 @@ class MainActivity : ComponentActivity() {
     /** Where the space screen stands: over the puck ([placeSpaceOnPuck]), moved by hand, or called to the eyes ([callSpaceToEyes]). */
     private var spaceHome = Pose(SPACE_HOME)
     private val startNanos = System.nanoTime()
-    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen) }
+    private val appLink by lazy { PhoneAppConnection(this, ::log, ::showSpaceScreen, ::onAppRequest, ::showCoverScreen, ::showAppName) }
     private var stage: ModelStage? = null
     private var puckScene: PuckScene? = null
     /** When the space screen's fly-out from the puck started, or null when it is in place. */
@@ -124,9 +130,51 @@ class MainActivity : ComponentActivity() {
         spaceScreen = SpaceScreenView(this, appLink)
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
         listOf(spaceScreen, coverScreen).forEach { it.onPadHere = phone::takePadFromElsewhere }
-        setContentView(buildControls())
+        setContentView(buildMainWindow())
+        if (savedInstanceState == null) openFrom(intent) else {
+            // Made again (the system's settings changed): the intent may be of an app shown before
+            bar.isSingle = savedInstanceState.getBoolean(STATE_IS_SINGLE)
+            appLink.open(savedInstanceState.getString(STATE_APP))
+        }
         lifecycleScope.launch { startSession() }
         askForPermissions()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_IS_SINGLE, bar.isSingle)
+        outState.putString(STATE_APP, appLink.app)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    /** Opened by an app's icon: that app alone. By PuckPhone's own: the apps in turn. */
+    private fun openFrom(intent: Intent) {
+        val asked = intent.takeIf { it.action == P.ACTION_OPEN }?.let { open ->
+            // Any app may send this: a broken extra asks for nothing
+            runCatching { open.getStringExtra(P.EXTRA_SERVICE)?.let(ComponentName::unflattenFromString) }
+                .onFailure { log("open: unreadable request: $it") }
+                .getOrNull()
+        }
+        log("open: ${asked?.flattenToShortString() ?: "PuckPhone"}")
+        bar.isSingle = asked != null
+        appLink.open(asked?.flattenToString())
+    }
+
+    private fun showAppName(name: String?) {
+        // Asked for and not there: the way to the other apps
+        if (name == null) bar.isSingle = false
+        bar.showName(name ?: getString(R.string.no_app))
+    }
+
+    /** Ends PuckPhone and the app shown; the system goes back to the home space. */
+    private fun closePuckPhone() {
+        log("close")
+        finishAndRemoveTask()
     }
 
     /** Asks for what following the film chosen needs and is not granted yet; false when there is nothing to ask. */
@@ -432,6 +480,7 @@ class MainActivity : ComponentActivity() {
                 stage?.hide()
                 puckScene?.clear()
             }
+            HostRequest.Close -> closePuckPhone()
             is HostRequest.PutModel -> puckScene?.put(request.key, request.glb, request.x, request.y, request.z)
                 ?: log("puck 3D: no session yet")
             is HostRequest.MoveModel -> puckScene?.move(request.key, request.x, request.y, request.z)
@@ -652,7 +701,29 @@ class MainActivity : ComponentActivity() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    private fun buildControls(): LinearLayout {
+    /**
+     * The bar, and the tools when asked for. The rest of the window is clear but there: the pad's events that land
+     * on it still go to the puck screen ([dispatchTouchEvent]).
+     */
+    private fun buildMainWindow(): View {
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        tools = buildTools().apply { visibility = View.GONE }
+        bar = ControlBar(this, ControlBar.Actions(
+            nextApp = { phone.resetPointer(); appLink.switchToNext() },
+            spaceHere = ::callSpaceToEyes,
+            patterns = { startActivity(Intent(this, PatternActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            tools = { tools.visibility = if (tools.visibility == View.VISIBLE) View.GONE else View.VISIBLE },
+            close = ::closePuckPhone,
+        ))
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(tools)
+        }
+    }
+
+    private fun buildTools(): LinearLayout {
         logView = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.BLACK)
@@ -675,8 +746,6 @@ class MainActivity : ComponentActivity() {
         }
         val appButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(button("Next app") { phone.resetPointer(); appLink.switchToNext() })
-            addView(button("Space here") { callSpaceToEyes() })
             addView(button("Space on puck") { spaceOnPuck = true; log("space: パックの上へ") })
             addView(button("Fold") { log("fold: to %.0f°".format(fold.next())) })
             addView(button("Follow puck") {
@@ -685,7 +754,6 @@ class MainActivity : ComponentActivity() {
                 log("follow puck: $following")
             })
             addView(button("Film") { switchFilm() })
-            addView(button("My patterns") { startActivity(Intent(context, PatternActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
             addView(button("Assist") { log("追跡の補助：${follower.nextAssist()}") })
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
@@ -710,7 +778,6 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.TOP
             setBackgroundColor(Color.WHITE)
             setPadding(24, 24, 24, 24)
-            addView(TextView(context).apply { text = "PuckPhone"; textSize = 20f; setTextColor(Color.BLACK) })
             addView(buttons)
             addView(appButtons)
             addView(manualAlign.buttons())
@@ -767,6 +834,8 @@ class MainActivity : ComponentActivity() {
         private const val MAX_LOG_LINES = 30
         private const val POSE_LOG_DELAY_MS = 3000L
         private const val FOLLOW_REQUEST = 1
+        private const val STATE_IS_SINGLE = "isSingle"
+        private const val STATE_APP = "app"
         private const val ALIGN_GUIDE_HEIGHT_PX = 560
         /** Between the main window and the puck screen beside it. */
         private const val BESIDE_GAP_M = 0.05f

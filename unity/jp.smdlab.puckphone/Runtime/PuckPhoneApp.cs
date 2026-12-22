@@ -85,6 +85,12 @@ namespace PuckPhone
         public static void MoveModel(string key, Vector2 at, float height = 0) =>
             Call("moveModel", key, at.x, FlipY(at.y, Screen.height), height);
 
+        /// <summary>
+        /// Ends the app, as the user asked in it: PuckPhone closes, and the app's process ends. Save first.
+        /// Use it instead of <see cref="Application.Quit()"/>.
+        /// </summary>
+        public static void Close() => Call("close");
+
         /// <summary>Between the host's screen pixels (y down) and Unity's (y up), either way.</summary>
         internal static float FlipY(float y, float screenHeight) => screenHeight - y;
 

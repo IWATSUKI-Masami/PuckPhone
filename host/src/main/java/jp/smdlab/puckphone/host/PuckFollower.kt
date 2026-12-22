@@ -7,7 +7,6 @@ import androidx.xr.arcore.ArDevice
 import androidx.xr.arcore.TrackingState
 import androidx.xr.runtime.DeviceTrackingMode
 import androidx.xr.runtime.Session
-import androidx.xr.runtime.SessionConfigureSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -287,11 +286,10 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         return FingerAlign.withSavedFit(activity, read, log)
     }
 
-    private fun followHead(session: Session): Boolean {
-        val configured = runCatching { session.configure(session.config.copy(deviceTracking = DeviceTrackingMode.LAST_KNOWN)) }
-            .getOrElse { e -> log("追跡できない：頭の追跡を設定できない: $e"); return false }
-        if (configured !is SessionConfigureSuccess) {
-            log("追跡できない：頭の追跡を設定できない（権限 android.permission.HEAD_TRACKING は？）: $configured")
+    private suspend fun followHead(session: Session): Boolean {
+        val failure = SessionSettings.change(session) { it.copy(deviceTracking = DeviceTrackingMode.LAST_KNOWN) }
+        if (failure != null) {
+            log("追跡できない：頭の追跡を設定できない（権限 android.permission.HEAD_TRACKING は？）: $failure")
             return false
         }
         headJob = activity.lifecycleScope.launch {

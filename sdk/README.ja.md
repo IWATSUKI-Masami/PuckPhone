@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     repositories { mavenLocal(); google(); mavenCentral() }
 }
 // app/build.gradle.kts
-dependencies { implementation("jp.smdlab.puckphone:sdk:0.1.0") }
+dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.0") }
 ```
 
 ファイルで渡すなら、`./gradlew :sdk:assembleRelease` でできる `sdk/build/outputs/aar/sdk-release.aar` を
@@ -60,7 +60,27 @@ class HelloAppService : PuckPhoneAppService() {
 </service>
 ```
 
-`label` がホストに出る名前です。APK を AURA に入れて PuckPhone を起動し、「Next app」で切り替えます。
+`label` がホストに出る名前です。
+
+アプリのアイコンも付けます。押すと裏で PuckPhone が起動し、このアプリだけがパックに出ます。
+PuckPhone が入っていなければ、必要だという案内が出ます。
+
+```xml
+<activity
+    android:name="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+    android:exported="true"
+    android:label="こんにちは">
+    <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+    </intent-filter>
+</activity>
+```
+
+APK を AURA に入れて、アイコンを押してください。PuckPhone の帯の「Close」で終わります。アプリの側から `PuckHost.closeApp()` で終えることもできます。
+1 つの APK に対応アプリがいくつもあるときは、アプリごとに `activity-alias` を作り、メタデータ `jp.smdlab.puckphone.SERVICE` に
+サービスのクラス名を書きます（例：[デモのマニフェスト](../demoapp/src/main/AndroidManifest.xml)）。
+PuckPhone 自体のアイコンから開くと、「Next app」で入っているアプリを順に切り替えられます。
 
 ## できること
 
@@ -73,6 +93,7 @@ class HelloAppService : PuckPhoneAppService() {
 | 空間の画面をパックから飛び出させる | `PuckHost.popOut()` |
 | 3D モデル（glb、200,000 バイトまで） | `PuckHost.showModel()`、画面上の位置を決めるなら `putModel()` / `moveModel()` |
 | 手帳型ケースのフタの画面 | `createCoverScreen` とメタデータ `COVER_SCREEN`。開き角度は `onFold` |
+| アプリの中から終える | `PuckHost.closeApp()` |
 | 終了時の片付け | `close()` |
 
 `PuckHost` は `onHost` で受け取ります。パックの画面が消えると `null` が渡るので、持ち続けないでください。
@@ -115,7 +136,7 @@ class PreviewActivity : PuckPhonePreviewActivity() {
 - 画面はサービスから作られ、`Activity` はありません。ダイアログ、権限の確認、ソフトキーボードは使えません。
   権限は、別に用意した `Activity`（プレビュー画面など）で先に取っておきます。
 - Jetpack Compose の画面（`ComposeView`）は試していません。`Activity` がないので、そのままでは動かない見込みです。
-- 別のアプリに切り替えるとサービスは終わります。残したいデータは自分で保存してください。
+- アプリを閉じるか、別のアプリに切り替えると、サービスは終わります。残したいデータは自分で保存してください。
 - 同じ画面が作り直されることがあります。`createScreen` などは毎回新しい `View` を返し、アプリの状態は `View` ではなく `PuckPhoneApp` に持たせてください。
 - サービスは `exported` なので、ほかのアプリからも接続できます。人に見せたくない情報を扱うアプリでは気をつけてください。
 

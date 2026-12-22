@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     repositories { mavenLocal(); google(); mavenCentral() }
 }
 // app/build.gradle.kts
-dependencies { implementation("jp.smdlab.puckphone:sdk:0.1.0") }
+dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.0") }
 ```
 
 To pass it as a file, run `./gradlew :sdk:assembleRelease`, put `sdk/build/outputs/aar/sdk-release.aar` in `app/libs/`, and write
@@ -66,7 +66,27 @@ class HelloAppService : PuckPhoneAppService() {
 </service>
 ```
 
-`label` is the name shown by the host. Install the APK on the AURA, start PuckPhone, and switch to it with "Next app".
+`label` is the name shown by the host.
+
+Give the app an icon as well. Pressing it starts PuckPhone behind it and shows this app alone on the puck.
+If PuckPhone is not installed, a message says that it is needed.
+
+```xml
+<activity
+    android:name="jp.smdlab.puckphone.sdk.PuckPhoneLauncherActivity"
+    android:exported="true"
+    android:label="Hello">
+    <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+    </intent-filter>
+</activity>
+```
+
+Install the APK on the AURA and press the icon. "Close" in PuckPhone's bar ends the app; the app can also end itself with `PuckHost.closeApp()`.
+For several PuckPhone apps in one APK, give each an `activity-alias` with the meta-data `jp.smdlab.puckphone.SERVICE`
+(the service's class name), as in [the demo's manifest](../demoapp/src/main/AndroidManifest.xml).
+Opened from its own icon, PuckPhone shows every installed app in turn with "Next app".
 
 ## What you can do
 
@@ -79,6 +99,7 @@ class HelloAppService : PuckPhoneAppService() {
 | Make the screen in space pop out of the puck | `PuckHost.popOut()` |
 | 3D models (glb, up to 200,000 bytes) | `PuckHost.showModel()`, or `putModel()` / `moveModel()` to choose the position on the screen |
 | The folio cover's screen | `createCoverScreen` and the meta-data `COVER_SCREEN`; the opening angle comes to `onFold` |
+| End the app from inside it | `PuckHost.closeApp()` |
 | Clean up at the end | `close()` |
 
 You receive `PuckHost` in `onHost`. When the puck's screen goes away it is called with `null`, so do not hold on to it.
@@ -121,7 +142,7 @@ The screen's size in px, 3D models and showing things in space are not reproduce
 - Screens are made by a service and there is no `Activity`. Dialogs, permission requests and the soft keyboard cannot be used.
   Get permissions beforehand in a separate `Activity`, such as the preview.
 - Jetpack Compose screens (`ComposeView`) have not been tried. Without an `Activity` they are not expected to work as they are.
-- The service ends when the user switches to another app. Save the data you want to keep.
+- The service ends when the user closes the app or switches to another one. Save the data you want to keep.
 - The same screen may be made again. Return a new `View` from `createScreen` and the others each time, and keep the app's state in `PuckPhoneApp`, not in the `View`.
 - The service is `exported`, so other apps can connect to it too. Be careful with information that others should not see.
 

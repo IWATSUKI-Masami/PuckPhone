@@ -131,6 +131,7 @@ abstract class PuckPhonePreviewActivity : Activity(), SensorEventListener {
         // Putting is noted; moving, which an app may do every frame, is not
         override fun putModel(key: String, glb: ByteArray, x: Float, y: Float, z: Float) = note("3D「$key」をパックの上に（${glb.size} バイト）")
         override fun moveModel(key: String, x: Float, y: Float, z: Float) = Unit
+        override fun closeApp() = finish()
         private fun note(text: String) = Toast.makeText(this@PuckPhonePreviewActivity, text, Toast.LENGTH_SHORT).show()
     }
 

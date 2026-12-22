@@ -18,9 +18,11 @@ Demo video (Japanese captions): https://youtu.be/vyUWZKZ6S4s
 1. Print page 4 of `docs/PuckPhone_Film_A4.pdf` (the starry pattern) at **actual size (100%)** and stick it on the puck's trackpad side.
    Plain paper is fine for a first try.
 2. Build `host` and `demoapp` (or `sample`) as described in [Build](#build), and install them on the AURA.
-3. Open PuckPhone and grant the permissions it asks for. Look at the puck and the screen appears on it. "Next app" switches apps.
+3. Open an app from its own icon (the maze is 「パック迷路」). PuckPhone starts behind it: grant the permissions it asks for, look at the puck,
+   and the app's screen appears on it. "Close" in the small bar ends the app and takes you back to the home space.
+   Open PuckPhone itself to go through all the apps with "Next app".
 
-## Make an app for it (PuckPhone SDK 0.1)
+## Make an app for it (PuckPhone SDK 0.2)
 
 | | Where | How to install |
 |---|---|---|
@@ -70,12 +72,19 @@ The host connects to the app's service with a `Messenger` and exchanges these me
 | `MSG_DETACH` | host → app | The screen is gone |
 | `MSG_GRAVITY` | host → app | Gravity as seen from the puck (x right, y down the screen, z out of the screen, m/s²), from the puck's own sensor |
 | `MSG_FOLD` | host → app | The opening angle of the folio case's cover (180° flat, 0° closed). Sent only to apps with a cover screen |
+| `MSG_CLOSE` | app → host | The user is done with the app: PuckPhone closes |
 
-### Test buttons in the host
+An app's icon starts the host's activity with the action `jp.smdlab.puckphone.OPEN` and the service's component name in the extra
+`jp.smdlab.puckphone.extra.SERVICE`. The host then shows that app alone. The SDK's `PuckPhoneLauncherActivity` does this.
+
+### The bar and the test buttons in the host
+
+In ordinary use only a small bar is shown: the app's name, "Space here" (brings the screen in space in front of you), "Tools" and "Close".
+Opened from its own icon, PuckPhone also shows "Next app" and "My patterns". "Tools" shows and hides the buttons and the log for testing:
 
 - "Capture (phone)" / "Capture (main)": pointer capture of the trackpad; fingers appear as yellow circles and their coordinates go to the log
 - "Sway": moves the panel left and right every frame (press again to stop)
-- "Next app": switches the PuckPhone app. `tilt:` in the log shows whether the puck has a gravity sensor and its axes are right
+- "Next app" (in the bar): switches the PuckPhone app. `tilt:` in the log shows whether the puck has a gravity sensor and its axes are right
 - "Fold": moves the folio cover 180 → 120 → 90 → 30 → 0°
 - "Embed clock" / "Launch clock": tries opening the clock app inside a panel in Full Space (`ActivityPanelEntity`), against starting it normally.
   If embedding works, it may get around the limit described above
@@ -111,7 +120,7 @@ The inside of a folio case's cover can hold one more screen, so that opening it 
 
 ## The demo apps
 
-The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 154, sdk 5, sample 5).
+The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 158, sdk 11, sample 5).
 The screens can be tried on an ordinary Android phone with only the demo app installed; the phone's tilt stands in for the puck's.
 
 | Package | Contents |
@@ -122,7 +131,7 @@ The screens can be tried on an ordinary Android phone with only the demo app ins
 | `demo.folio` | Two screens in a folio case: a recipe. **Opened flat**, the cover (left page) lists ingredients and steps and the puck (right page) shows the current step with back / next. **Half open** (25–145°), the cover shows the step large and the puck becomes two large buttons. **Closed**, nothing is shown. The borders have a 5° margin so that it does not flicker |
 | `demo.album` | Pop-out album: photos and 3D models listed on the puck. Tap a 3D model and it stands on the puck's screen (the host shows the glTF with SceneCore). Flick up and a photo jumps to the screen in space, or a 3D model grows in space (up to 18 cm just above the puck, 50 cm when placed away with "Space here"). Flick down to bring it back. Photos are the device's own (READ_MEDIA_IMAGES); 3D models are `assets/models/*.glb` (the test house is made by `tools/make_house_glb.py`, up to 200 kB) |
 
-## Following the puck (switched with the "Film" button)
+## Following the puck (switched with the "Film" button in "Tools")
 
 | | Pattern (default) | ArUco |
 |---|---|---|

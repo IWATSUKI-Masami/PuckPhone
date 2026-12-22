@@ -38,6 +38,8 @@ internal class MessengerHost(private val host: Messenger) : PuckHost {
     override fun moveModel(key: String, x: Float, y: Float, z: Float) =
         send(Message.obtain(null, P.MSG_MOVE_MODEL).apply { data = place(key, x, y, z) })
 
+    override fun closeApp() = send(Message.obtain(null, P.MSG_CLOSE))
+
     private fun isTooLarge(key: String, glb: ByteArray): Boolean {
         val isTooLarge = glb.size > P.MAX_MODEL_BYTES
         if (isTooLarge) Log.w(TAG, "model $key is ${glb.size} bytes, over ${P.MAX_MODEL_BYTES}: not sent")

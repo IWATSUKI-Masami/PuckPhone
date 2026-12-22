@@ -98,6 +98,10 @@ class FingerAlign(
     fun onFrame() {
         val t = touch ?: return
         if (finished) return
+        if (!fingertips.isRunning) {
+            log("指で合わせる：手の追跡が動いていないので終わる")
+            return stop()
+        }
         val now = SystemClock.uptimeMillis()
         val head = follower.headNow()
         if (head == null) {

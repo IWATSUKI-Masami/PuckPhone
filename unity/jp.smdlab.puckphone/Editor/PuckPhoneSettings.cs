@@ -20,6 +20,8 @@ namespace PuckPhone.Editor
         [Tooltip("The screen on a folio case's cover (Display 3), px, such as 600 x 1300; zero for none")] public Vector2Int coverScreen;
         [Tooltip("How the finger is shown over the puck's screen")] public PointerStyle pointer = PointerStyle.Ring;
 
+        [Tooltip("The app's icon opens it alone on the puck, through PuckPhone. Off: as an ordinary app in a window")] public bool openOnPuck = true;
+
         public void Save() => Save(true);
     }
 }

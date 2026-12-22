@@ -1,0 +1,4 @@
+<resources>
+    <string name="puckphone_needed">このアプリの表示には PuckPhone 0.2 以上が必要です。PuckPhone を入れてから、もう一度開いてください。</string>
+    <string name="puckphone_no_service">このアプリには、PuckPhone で開けるサービスがありません。</string>
+</resources>

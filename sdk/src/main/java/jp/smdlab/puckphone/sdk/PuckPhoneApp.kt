@@ -86,6 +86,9 @@ interface PuckHost {
 
     /** Moves the model in the slot [key] (as [putModel]). */
     fun moveModel(key: String, x: Float, y: Float, z: Float)
+
+    /** Ends the app, as the user asked in it: PuckPhone closes, and [PuckPhoneApp.close] is called. */
+    fun closeApp()
 }
 
 /** Hands the tilt to every [GravityListener] in this view and the views inside it. */
