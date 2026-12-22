@@ -27,8 +27,10 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 | Android 版（Kotlin） | [sdk/README.ja.md](sdk/README.ja.md)、サンプルは `sample` | ソースから `./gradlew :sdk:publishToMavenLocal` |
 | Unity 版（Unity 6.6） | [unity/jp.smdlab.puckphone/README.ja.md](unity/jp.smdlab.puckphone/README.ja.md)、サンプル「Ball Tray」付き | Package Manager の **Install package from git URL** に `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
 
-対応アプリのサービスには、AURA に入っているほかのアプリからも接続できる。接続してきた相手が PuckPhone かどうかは、まだ確かめていない。
-人に見せたくない情報を扱うアプリでは気をつける。
+**見られて困る情報を扱うアプリを作るときの注意**：PuckPhone の対応アプリは、PuckPhone 本体に頼まれて画面を渡す。
+いまの SDK は、頼んできたのが本当に PuckPhone 本体かどうかを確かめていない。そのため、AURA に悪意のあるアプリが入っていると、
+PuckPhone のふりをして、対応アプリの画面を表示させたり、操作したりできてしまう。
+パスワードや個人的なメモなどを扱うアプリは、この確認が SDK に入るまで作らないことを勧める。
 
 ## 構想
 

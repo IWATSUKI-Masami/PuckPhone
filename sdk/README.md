@@ -144,7 +144,7 @@ The screen's size in px, 3D models and showing things in space are not reproduce
 - Jetpack Compose screens (`ComposeView`) have not been tried. Without an `Activity` they are not expected to work as they are.
 - The service ends when the user closes the app or switches to another one. Save the data you want to keep.
 - The same screen may be made again. Return a new `View` from `createScreen` and the others each time, and keep the app's state in `PuckPhoneApp`, not in the `View`.
-- The service is `exported`, so other apps can connect to it too. Be careful with information that others should not see.
+- The SDK does not yet check that it is really PuckPhone asking for your screens. The service is `exported`, so a malicious app installed on the AURA could pretend to be PuckPhone, and show and operate your app's screens. Until the SDK has this check, we advise against making apps that handle passwords, private notes and the like.
 
 ## License
 

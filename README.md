@@ -29,8 +29,10 @@ Demo video (Japanese captions): https://youtu.be/vyUWZKZ6S4s
 | Android (Kotlin) | [sdk/README.md](sdk/README.md); the sample is `sample` | From source: `./gradlew :sdk:publishToMavenLocal` |
 | Unity (Unity 6.6) | [unity/jp.smdlab.puckphone/README.md](unity/jp.smdlab.puckphone/README.md), with the "Ball Tray" sample | In the Package Manager, **Install package from git URL**: `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
 
-Any other app installed on the AURA can also connect to your app's service. The SDK does not yet check that the caller is PuckPhone,
-so be careful with information that others should not see.
+**If your app handles private information:** a PuckPhone app hands over its screens when PuckPhone asks for them. The SDK does not yet
+check that it is really PuckPhone asking, so a malicious app installed on the AURA could pretend to be PuckPhone, and show and operate
+your app's screens.
+Until the SDK has this check, we advise against making apps that handle passwords, private notes and the like.
 
 ## The idea
 
