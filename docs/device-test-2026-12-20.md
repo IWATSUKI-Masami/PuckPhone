@@ -32,7 +32,7 @@
 ```powershell
 $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe"
 & $adb devices                                   # Android_XR_Puck が出ること
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+cd <作業フォルダ>
 & $adb install -r AuraCalib\app\build\outputs\apk\debug\app-debug.apk
 & $adb install -r PuckPhone\demoapp\build\outputs\apk\debug\demoapp-debug.apk
 & $adb install -r PuckPhone\host\build\outputs\apk\debug\host-debug.apk
@@ -108,7 +108,7 @@ AuraCalib の「生画像の録画」で始め、もう一度押して止める�
 ## 5. ★ 持ち帰り（10 分）
 
 ```powershell
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+cd <作業フォルダ>
 & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files AuraCalib-device
 & $adb logcat -d > device-log-20261220.txt
 ```
@@ -134,7 +134,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 ## PC で（家に帰ってから）
 
 ```powershell
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura\PuckPhone
+cd <作業フォルダ>\PuckPhone
 $cap = "..\AuraCalib-device\captures"; $lens = "..\AuraCalib-device\lens.json"
 python tools/match_film.py frames $cap\<撮影1> aruco  $lens
 python tools/match_film.py frames $cap\<撮影3> starry $lens

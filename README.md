@@ -4,7 +4,27 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 パックに絵柄を印刷したフィルムラベル（エーワン 31023、キレイにはがせるツヤ消しフィルム）を貼り、
 AURA の OS の画像追跡でパックを追って、その面にスマホの画面を重ねる（校正は要らない）。操作はパックのトラックパッドで行う。
 
-> 現在は **検証用（spike）** の段階。下の「検証すること」を AURA 実機で確かめてから本実装に進む。
+デモ動画：https://youtu.be/vyUWZKZ6S4s
+
+> **試作の段階**です。デモアプリ 5 本と SDK のサンプル（Android 版）は AURA 実機で動いています。
+> Unity 版の SDK も、パック・空間・フタの画面、タッチ、傾き、飛び出し、空間への 3D の表示を実機で確かめました（2026-12-22）。
+> XREAL や Google の公式のものではありません。
+
+## 使ってみる
+
+1. `docs/PuckPhone_Film_A4.pdf` の 4 ページ目（星空柄）を**実寸（100%）**で印刷し、パックのトラックパッド面に貼る（試すだけなら普通紙でよい）。
+2. 下の「ビルド」のとおりに `host` と `demoapp`（または `sample`）をビルドし、AURA に入れる。
+3. PuckPhone を開き、許可を求められたら許可する。パックを見ると画面が重なる。「Next app」でアプリを切り替える。
+
+## 対応アプリを作る（SDK 0.1）
+
+| | 場所 | 入れ方 |
+|---|---|---|
+| Android 版（Kotlin） | [sdk/README.md](sdk/README.md)、サンプルは `sample` | ソースから `./gradlew.sh :sdk:publishToMavenLocal` |
+| Unity 版（Unity 6.6） | [unity/jp.smdlab.puckphone/README.md](unity/jp.smdlab.puckphone/README.md)、サンプル「Ball Tray」付き | Package Manager の **Install package from git URL** に `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
+
+対応アプリのサービスには、AURA に入っているほかのアプリからも接続できる。接続してきた相手が PuckPhone かどうかは、まだ確かめていない。
+人に見せたくない情報を扱うアプリでは気をつける。
 
 ## 構想
 
@@ -29,6 +49,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 | `demoapp` | `jp.smdlab.puckphone.demo` | 対応アプリのデモ5本（パック迷路・メモ・動画・アルバム・手帳型ケース）。`SurfaceControlViewHost` でホストのパネルに UI を描く。ふつうのスマホで試せるプレビュー（ランチャーの「PuckPhone Demo」）付き |
 | `sdk` | —（ライブラリ） | 対応アプリを作るための SDK。`PuckPhoneAppService` を継承し、`createScreen` で画面を返すだけでよい。ホストとの通信の取り決めもここにあり、`host` も使う。使い方は [sdk/README.md](sdk/README.md) |
 | `sample` | `jp.smdlab.puckphone.sample` | SDK の最小のサンプル（水準器：傾き・タッチ・空間の画面） |
+| `unity/` | `jp.smdlab.puckphone`（Unity パッケージ） | Unity 版の SDK。Gradle のビルドには含まれない |
 
 ### 対応アプリとの通信（spike 版）
 
@@ -84,7 +105,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh testDebugUnitTest`。demoapp 80 件、host 133 件、sdk 5 件、sample 5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh testDebugUnitTest`。demoapp 80 件、host 154 件、sdk 5 件、sample 5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|
@@ -129,7 +150,20 @@ AURA を装着して動かしても、向きの間違いは見えなくなった
 **見つからないときは、画像追跡を使うほかのアプリ（ImageTrack など）を完全に終了する。** 裏に残っていたときに見つからないことが
 続き、終了させると見つかった（どちらのアプリの登録も OS に残るためらしいが、原因はまだ確定していない）。
 
-絵柄の画像は `docs/film_patterns/*.png` をそのままアプリに入れている（柄を作り直したら、印刷もビルドもやり直す）。
+星空柄とテラゾー柄の画像は `docs/film_patterns/*.png` をそのままアプリに入れている（柄を作り直したら、印刷もビルドもやり直す）。
+
+### 好きな画像を絵柄にする（「My patterns」ボタン、またはアプリ一覧の「PuckPhone の絵柄」）
+
+1. 画像を選ぶ（ほかのアプリの「共有」からも送れる）。大きさと位置を合わせると、追いやすさが ◎・△・× と直し方で出る。
+2. 名前を付けて「登録」（4 枚まで。× でも登録できるが、登録済みの絵柄とそっくりなものは登録できない）。
+3. 「印刷用 PDF」で「ダウンロード」に保存し、実寸（100 %）で印刷して、TOP を上にしてパックに貼る。
+4. PuckPhone に戻る。別のフィルムから貼り替えたときは「Follow puck」を 2 回押す。
+
+登録した絵柄はパック用で、手帳型のフタはテラゾー柄のまま。画像は端末の中だけに保存し、外へは送らない。
+
+判定（`PatternQuality.kt`）は画像だけから見た目安。模様が面全体にあるか、同じ模様の繰り返し、上下対称、細かすぎ、明暗の差を調べる。
+境目は、30 種類の絵柄を合成した撮影（18 条件）で SIFT の特徴点で探し、見つかった割合と比べて決めた。
+OS の画像追跡は別の仕組みなので、結果が違うことがある（画像の登録と、OS が受け付けることは AURA 実機で確認。印刷した自分の絵柄を追えるかは未確認）。
 
 ## パックに貼るフィルム（マーカー）
 
@@ -244,7 +278,12 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 & $adb logcat -s PuckPhone PuckPhoneSdk PuckPhoneDemo
 ```
 
-## 関連
+## 関連と謝辞
 
-- [AuraSandbox](https://github.com/IWATSUKI-Masami/AuraSandbox)：AURA 向け Unity 検証プロジェクト。
-  TekkyuAR の ArUco 追跡（マーカーシートの生成、レンズの測定、カメラの取り付け位置の校正）を、パックの追跡に流用する予定
+- [AuraCalib](https://github.com/IWATSUKI-Masami/AuraCalib)：AURA のカメラの校正アプリ（ArUco 方式のときだけ使う）
+- 画像追跡の実装は、株式会社OnePlanet 徳山禎男さんの技術記事
+  [XREAL AURA × Android XR](https://1planet.co.jp/tech-blog/xreal-aura-android-xr-oneplanet-2612-22) を参考にした
+
+## ライセンス
+
+プログラムは [MIT](LICENSE)。フィルムの絵柄（星空柄・テラゾー柄）は対象外で、[個人利用と開発は自由、販売は不可](LICENSE-PATTERNS.md)。

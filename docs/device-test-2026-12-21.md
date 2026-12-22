@@ -40,13 +40,13 @@
 
 ## 1. 準備（10 分）
 
-ワイヤレスなら、AURA の「ワイヤレス デバッグ」で IP を見て接続する（12-20 は `192.168.11.9:5555`）。
+ワイヤレスなら、AURA の「ワイヤレス デバッグ」で IP を見て接続する（12-20 は `<AURA の IP>:5555`）。
 
 ```powershell
 $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe"
-& $adb connect 192.168.11.9:5555                 # USB なら不要
+& $adb connect <AURA の IP>:5555                 # USB なら不要
 & $adb devices                                   # 1 台だけ出ること
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+cd <作業フォルダ>
 & $adb install -r AuraCalib\app\build\outputs\apk\debug\app-debug.apk
 & $adb install -r PuckPhone\demoapp\build\outputs\apk\debug\demoapp-debug.apk
 & $adb install -r PuckPhone\host\build\outputs\apk\debug\host-debug.apk
@@ -60,8 +60,8 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 & $adb shell pm grant jp.smdlab.puckphone.demo android.permission.READ_MEDIA_VIDEO
 ```
 
-- `adb devices` に同じパックが 2 行（`192.168.11.9:5555` と `adb-…._adb-tls-connect._tcp`）出て「more than one device」になるときは、
-  `& $adb disconnect 192.168.11.9:5555` で 1 行にする
+- `adb devices` に同じパックが 2 行（`<AURA の IP>:5555` と `adb-…._adb-tls-connect._tcp`）出て「more than one device」になるときは、
+  `& $adb disconnect <AURA の IP>:5555` で 1 行にする
 - いまの校正値が残っているかを見る（12-20 の値は PC の `ProjectAura\calib-2026-12-20\` に保存済み。3-1 で消す前にもう一度保存する）：
 
 ```powershell
@@ -96,7 +96,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 念のため、消す直前にもう一度取り出す（上書きしても中身は同じはず）。
 
 ```powershell
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+cd <作業フォルダ>
 & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/lens.json calib-2026-12-20\
 & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/camera_to_head.json calib-2026-12-20\
 & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/history calib-2026-12-20\
@@ -195,7 +195,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 
     1. **方法 1 の値を取り出してから消す**（3 分）。3-1 と同じコマンドで、取り出し先を `AuraCalib-method1\` にする
        ```powershell
-       cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+       cd <作業フォルダ>
        & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/lens.json AuraCalib-method1\
        & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files/camera_to_head.json AuraCalib-method1\
        & $adb shell am force-stop jp.smdlab.auracalib
@@ -288,7 +288,7 @@ cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
 新しい校正値は `AuraCalib-device` に入る。12-20 の値（`calib-2026-12-20`）と並べて比べる。
 
 ```powershell
-cd C:\Users\iwatsuki\Documents\UnityProjects\ProjectAura
+cd <作業フォルダ>
 & $adb pull /sdcard/Android/data/jp.smdlab.auracalib/files AuraCalib-device
 & $adb logcat -d > device-log-20261221.txt
 ```
