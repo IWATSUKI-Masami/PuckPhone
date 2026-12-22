@@ -8,8 +8,8 @@ import androidx.xr.arcore.TrackingState
 import androidx.xr.runtime.DeviceTrackingMode
 import androidx.xr.runtime.Session
 import androidx.xr.runtime.SessionConfigureSuccess
-import androidx.xr.runtime.math.Pose
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -18,15 +18,16 @@ import org.opencv.android.OpenCVLoader
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Follows the real puck: the camera finds the film on its face, AuraCalib's calibration and the head's
- * tracking put it in the world, and [latest] gives where the puck screen should lie on it (perception
- * space, the tracking's), while the puck is seen. Started and stopped on the main thread.
+ * Follows the real puck by the [film] on its face, and [latest] gives where the puck screen should lie on it
+ * (perception space, the tracking's), while the puck is seen. A pattern film is found by the system
+ * ([PatternTracker]); an ArUco film by the camera, and AuraCalib's calibration and the head's tracking put it in the
+ * world. Started and stopped on the main thread.
  */
 class PuckFollower(private val activity: ComponentActivity, private val log: (String) -> Unit) {
 
     /**
      * Where the puck screen lies on the face, in the world (perception space), the face's width, and when it was seen;
-     * [faceToHead]: the face in the head's axes as the camera and its calibration put it;
+     * [faceToHead]: the face in the head's axes, as the system or the camera and its calibration put it;
      * [headToWorld]: the head used for it; [panelToHead]: the puck screen in the head's axes.
      */
     class OnPuck(
@@ -35,6 +36,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val faceToHead: Rigid,
         val headToWorld: Rigid,
         val faceWidthM: Float,
+        /** How many ArUco markers it was solved from; 0 for a pattern film. */
         val markers: Int,
         val uptimeMs: Long,
         /** A folio cover's opening angle, when its film was seen with the puck's (null: not seen). */
@@ -61,6 +63,21 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
 
     class GyroAt(val sensor: Rigid, val sensorToFace: Rigid)
 
+    /** Which kind of film is on the puck; the back's and the folio cover's are ArUco only. */
+    enum class Film(val label: String, val permissions: List<String>) {
+        PATTERN("絵柄（OS の画像追跡）", listOf(PatternTracker.PERMISSION, HEAD_TRACKING)),
+        ARUCO("ArUco（カメラと校正）", listOf(android.Manifest.permission.CAMERA, HEAD_TRACKING)),
+    }
+
+    var film = Film.PATTERN
+        private set
+
+    /** The other kind of film, from the next start: call while stopped. */
+    fun nextFilm(): Film {
+        check(!isRunning) { "the film is changed while following" }
+        return Film.entries[(film.ordinal + 1) % Film.entries.size].also { film = it }
+    }
+
     /** What helps the camera, each step with the ones before it; to compare them on the device. */
     enum class Assist(val label: String) {
         NONE("なし（カメラだけ）"),
@@ -86,6 +103,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     /** How far up by the sensor is from the world's y (°), smoothed over certain frames; gravity is trusted only while small. */
     private var upErrorDeg: Double? = null
     private var camera: PuckCamera? = null
+    private val patterns = PatternTracker(activity, log)
+    private var session: Session? = null
     /** Loading OpenCV and the calibration (off the main thread), then starting; null when stopped. */
     private var startJob: Job? = null
     private var headJob: Job? = null
@@ -111,9 +130,9 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
 
     fun clearNudge() = nudge.set(DoubleArray(3))
 
-    /** The calibration in use, once loaded. */
+    /** The calibration in use, once loaded; none for a pattern film, which needs none. */
     val calibration: CameraCalibration?
-        get() = loaded
+        get() = loaded.takeIf { film == Film.ARUCO }
 
     /** The next start reads the calibration again (after aligning by finger saved a new one). Call while stopped. */
     fun forgetCalibration() {
@@ -141,23 +160,38 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     /** The head in the world (perception space) now, while tracked. */
     fun headNow(): Rigid? = head.get()
 
+    /** [startJob] is set before [work] runs: run at once, it may already have failed and stopped, and would look running. */
+    private fun begin(work: suspend () -> Unit) {
+        val job = activity.lifecycleScope.launch(start = CoroutineStart.LAZY) { work() }
+        startJob = job
+        job.start()
+    }
+
     /** With the session; says why when it cannot start. */
     fun start(session: Session) {
         if (startJob != null) return
-        startJob = activity.lifecycleScope.launch {
+        this.session = session
+        if (film == Film.PATTERN) {
+            begin {
+                if (followHead(session)) patterns.follow(session, ::onFace)
+                stop() // it returns only when it cannot start
+            }
+            return
+        }
+        begin {
             val c = loaded ?: withContext(Dispatchers.IO) { load() }?.also { loaded = it }
             if (c == null) {
                 startJob = null
-                return@launch
+                return@begin
             }
             if (!followHead(session)) {
                 startJob = null
-                return@launch
+                return@begin
             }
             val t = runCatching { PuckTracker(c) }.getOrElse { e ->
                 log("追跡できない：検出器を作れない: $e")
                 stop()
-                return@launch
+                return@begin
             }
             camera = PuckCamera(activity, c.width, c.height, log, onClosed = t::close) { pixels, taken -> onFrame(t, c, pixels, taken) }
                 .also { it.start() }
@@ -177,6 +211,8 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         camera?.close()
         camera = null
         gyro.stop()
+        session?.let(patterns::stop)
+        session = null
         latestSeen.set(null)
         setHead(null)
         if (wasRunning) log("追跡：止めた")
@@ -212,7 +248,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         headJob = activity.lifecycleScope.launch {
             try {
                 ArDevice.getInstance(session).state.collect { state ->
-                    setHead(if (state.trackingState == TrackingState.TRACKING) rigidOf(state.devicePose) else null)
+                    setHead(if (state.trackingState == TrackingState.TRACKING) state.devicePose.toRigid() else null)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -227,6 +263,14 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private fun setHead(pose: Rigid?) {
         head.set(pose)
         if (pose == null) headHistory.clear() else headHistory.add(SystemClock.elapsedRealtimeNanos(), pose)
+    }
+
+    /** The system sees the pattern film in this frame: on the main thread. */
+    private fun onFace(faceToWorld: Rigid) {
+        val headToWorld = head.get() ?: return
+        val faceToHead = headToWorld.inverse() * faceToWorld
+        latestSeen.set(OnPuck(faceToWorld * PANEL_TO_FACE, faceToHead * PANEL_TO_FACE, faceToHead, headToWorld,
+            (PuckFilm.FACE_WIDTH_MM / MM_PER_M).toFloat(), markers = 0, SystemClock.uptimeMillis()))
     }
 
     /** On the camera thread. [taken]: when, as elapsed realtime; null when not known. */
@@ -313,6 +357,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         /** Seen longer ago than this: the puck screen goes back to its place beside the window. */
         const val FRESH_MS = 400L
         const val LOG_EVERY_MS = 3000L
+        private const val HEAD_TRACKING = "android.permission.HEAD_TRACKING"
         private const val MM_PER_M = 1000.0
         private const val NANOS_PER_MS = 1e6
         /** Gravity picks the plane's other pose only when it fits better by this much. */
@@ -335,16 +380,5 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
             doubleArrayOf(0.0, 0.0, -ABOVE_FILM_M),
         )
         private const val ABOVE_FILM_M = 0.001
-
-        /** A pose as a transform; null when it is not a usable one. */
-        private fun rigidOf(p: Pose): Rigid? {
-            val r = p.rotation
-            val t = p.translation
-            val values = listOf(r.x, r.y, r.z, r.w, t.x, t.y, t.z)
-            if (values.any { !it.isFinite() } || r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w < MIN_NORM) return null
-            return Rigid.fromQuaternion(r.x.toDouble(), r.y.toDouble(), r.z.toDouble(), r.w.toDouble(),
-                doubleArrayOf(t.x.toDouble(), t.y.toDouble(), t.z.toDouble()))
-        }
-        private const val MIN_NORM = 0.5f
     }
 }

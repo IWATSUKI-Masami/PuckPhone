@@ -12,6 +12,8 @@ android {
         // The puck is arm64; the OpenCV package carries every ABI otherwise
         ndk { abiFilters += "arm64-v8a" }
     }
+    // The pattern films' images, which the system's image tracking looks for
+    sourceSets["main"].assets.srcDir("../docs/film_patterns")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -36,6 +36,7 @@ class ManualAlign(
 
     /** Moves the puck screen one step: [right], [up], [near] are -1, 0 or +1. */
     private fun nudge(right: Int, up: Int, near: Int = 0) {
+        if (follower.film == PuckFollower.Film.PATTERN) return log(NOT_FOR_PATTERN)
         if (!follower.isRunning || follower.calibration == null) return log("手で合わせる：追跡が動いていない（Follow puck）")
         if (isFingerAligning()) return log("手で合わせる：指で合わせているあいだはできない")
         val before = follower.nudgeM
@@ -48,6 +49,7 @@ class ManualAlign(
 
     /** Back to the camera position the tracking started with (the shifts since are dropped, and saved so). */
     private fun undo() {
+        if (follower.film == PuckFollower.Film.PATTERN) return log(NOT_FOR_PATTERN)
         follower.clearNudge()
         save()
         log("手で合わせる：ずらしを 0 に戻した")
@@ -72,6 +74,7 @@ class ManualAlign(
         "右 %+.0f mm、上 %+.0f mm、手前 %+.0f mm".format(n[0] * MM_PER_M, n[1] * MM_PER_M, n[2] * MM_PER_M)
 
     companion object {
+        const val NOT_FOR_PATTERN = "手で合わせる：絵柄のフィルムでは要らない（ArUco のフィルムなら Film ボタンで切り替える）"
         /** One press moves the puck screen this far. */
         const val STEP_M = 0.002
         private const val MM_PER_M = 1000.0

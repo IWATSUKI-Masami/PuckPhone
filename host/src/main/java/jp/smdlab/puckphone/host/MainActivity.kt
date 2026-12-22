@@ -126,16 +126,33 @@ class MainActivity : ComponentActivity() {
         listOf(spaceScreen, coverScreen).forEach { it.onPadHere = phone::takePadFromElsewhere }
         setContentView(buildControls())
         lifecycleScope.launch { startSession() }
-        val missing = (FOLLOW_PERMISSIONS + FingerAlign.HAND_TRACKING).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        askForPermissions()
+    }
+
+    /** Asks for what following the film chosen needs and is not granted yet; false when there is nothing to ask. */
+    private fun askForPermissions(): Boolean {
+        val missing = (follower.film.permissions + FingerAlign.HAND_TRACKING).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), FOLLOW_REQUEST)
+        return missing.isNotEmpty()
+    }
+
+    /** The other kind of film is on the puck now. */
+    private fun switchFilm() {
+        fingerAlign.stop()
+        follower.stop()
+        log("フィルム：${follower.nextFilm().label}")
+        if (!askForPermissions()) startFollowing() // else once they are answered
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != FOLLOW_REQUEST) return
+        // Empty: another request was still open (its own answer comes too)
+        if (requestCode != FOLLOW_REQUEST || permissions.isEmpty()) return
         permissions.zip(grantResults.toTypedArray()).filter { it.second != PackageManager.PERMISSION_GRANTED }
             .forEach { log("許可されなかった：${it.first}（adb shell pm grant jp.smdlab.puckphone.host ${it.first}）") }
-        startFollowing()
+        // The film may have been switched while the question was open: ask for the new one's, once
+        val isForThisFilm = follower.film.permissions.all { it in permissions || checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        if (isForThisFilm) startFollowing() else askForPermissions()
     }
 
     /** The tracking reads the calibration again (aligning by finger saved or cleared one). */
@@ -154,7 +171,7 @@ class MainActivity : ComponentActivity() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             return log("追跡：まだ前面にない（${lifecycle.currentState}）ので、前面に来たら始める")
         }
-        val missing = FOLLOW_PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = follower.film.permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) return log("追跡：許可が無いので始めない：$missing")
         if (!follower.isRunning) follower.start(s)
         // The puck screen's cursor goes where the hand tracking sees the fingertip
@@ -657,10 +674,12 @@ class MainActivity : ComponentActivity() {
                 if (following) startFollowing() else { fingerAlign.stop(); follower.stop(); fingertips.stop() }
                 log("follow puck: $following")
             })
+            addView(button("Film") { switchFilm() })
             addView(button("Assist") { log("追跡の補助：${follower.nextAssist().label}") })
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
             addView(button("Clear align") {
+                if (follower.film == PuckFollower.Film.PATTERN) return@button log("指で合わせた結果は ArUco のフィルム用（Film ボタンで切り替えてから消す）")
                 // Twice within a few seconds: the pad's pointer, moved far by the pad, may click it unmeant
                 val now = SystemClock.uptimeMillis()
                 if (now - clearAskedMs > CLEAR_AGAIN_MS) {
@@ -736,7 +755,6 @@ class MainActivity : ComponentActivity() {
         const val TAG = "PuckPhone"
         private const val MAX_LOG_LINES = 30
         private const val POSE_LOG_DELAY_MS = 3000L
-        private val FOLLOW_PERMISSIONS = listOf(android.Manifest.permission.CAMERA, "android.permission.HEAD_TRACKING")
         private const val FOLLOW_REQUEST = 1
         private const val ALIGN_GUIDE_HEIGHT_PX = 560
         /** Between the main window and the puck screen beside it. */

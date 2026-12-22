@@ -1,0 +1,40 @@
+package jp.smdlab.puckphone.host
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.sqrt
+
+class FilmPatternTest {
+    @Test
+    fun `the face lies on the image, its top at the image's top and its back in the puck`() {
+        // An image flat on a desk at the world's axes: x right, y up out of it, z towards the viewer (its bottom)
+        val image = Rigid(Rigid.IDENTITY.rotation, doubleArrayOf(0.1, 0.7, -0.4))
+        val face = FilmPattern.faceToWorld(image)
+        assertArrayEquals(doubleArrayOf(0.1, 0.7, -0.4), face.apply(doubleArrayOf(0.0, 0.0, 0.0)), EPS)
+        assertArrayEquals("right edge", doubleArrayOf(0.129, 0.7, -0.4), face.apply(doubleArrayOf(0.029, 0.0, 0.0)), EPS)
+        assertArrayEquals("TOP is away from the viewer", doubleArrayOf(0.1, 0.7, -0.465), face.apply(doubleArrayOf(0.0, -0.065, 0.0)), EPS)
+        assertArrayEquals("into the puck is down", doubleArrayOf(0.1, 0.69, -0.4), face.apply(doubleArrayOf(0.0, 0.0, 0.01)), EPS)
+    }
+
+    @Test
+    fun `the face turns with the image`() {
+        val h = sqrt(0.5)
+        // Stood up: a quarter turn about x takes the image's y (out of it) to the viewer
+        val face = FilmPattern.faceToWorld(Rigid.fromQuaternion(h, 0.0, 0.0, h, DoubleArray(3)))
+        assertArrayEquals("TOP is up", doubleArrayOf(0.0, 0.065, 0.0), face.apply(doubleArrayOf(0.0, -0.065, 0.0)), EPS)
+        assertArrayEquals("the face looks at the viewer", doubleArrayOf(0.0, 0.0, 0.01), face.apply(doubleArrayOf(0.0, 0.0, -0.01)), EPS)
+    }
+
+    @Test
+    fun `every pattern has its image`() {
+        assertEquals(2, FilmPattern.entries.size)
+        FilmPattern.entries.forEach { assertTrue(it.file, File("../docs/film_patterns/${it.file}").isFile) }
+    }
+
+    private companion object {
+        const val EPS = 1e-9
+    }
+}

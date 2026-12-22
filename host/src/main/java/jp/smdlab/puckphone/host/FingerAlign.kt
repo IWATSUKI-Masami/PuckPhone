@@ -55,6 +55,10 @@ class FingerAlign(
             log("指で合わせる：パックの追跡が止まっている（Follow puck を押す）")
             return false
         }
+        if (follower.film == PuckFollower.Film.PATTERN) {
+            log("指で合わせる：絵柄のフィルムでは要らない（ArUco のフィルムなら Film ボタンで切り替える）")
+            return false
+        }
         if (follower.calibration == null) {
             log("指で合わせる：追跡がまだ始まっていない（少し待って押し直す）")
             return false

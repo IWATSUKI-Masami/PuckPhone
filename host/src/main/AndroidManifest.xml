@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Following the real puck: its film in the camera, and the head's pose -->
+    <!-- Following the real puck: its pattern film by the system, or its ArUco film in the camera; and the head's pose -->
+    <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_COARSE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.HEAD_TRACKING" />
     <uses-permission android:name="android.permission.HAND_TRACKING" />
