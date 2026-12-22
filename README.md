@@ -18,7 +18,7 @@ Demo video (Japanese captions): https://youtu.be/vyUWZKZ6S4s
 1. Print page 4 of `docs/PuckPhone_Film_A4.pdf` (the starry pattern) at **actual size (100%)** and stick it on the puck's trackpad side.
    Plain paper is fine for a first try.
 2. Build `host` and `demoapp` (or `sample`) as described in [Build](#build), and install them on the AURA.
-3. Open PuckPhone ("PuckPhone Spike" in the app list) and grant the permissions it asks for. Look at the puck and the screen appears on it. "Next app" switches apps.
+3. Open PuckPhone and grant the permissions it asks for. Look at the puck and the screen appears on it. "Next app" switches apps.
 
 ## Make an app for it (PuckPhone SDK 0.1)
 

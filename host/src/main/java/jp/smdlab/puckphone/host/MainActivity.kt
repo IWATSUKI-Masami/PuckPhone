@@ -41,7 +41,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Spike for PuckPhone on XREAL AURA. Checks, on the device:
+ * The PuckPhone host on XREAL AURA. Also checks, on the device:
  *  1. the puck's trackpad reaches the app as absolute multi-touch under pointer capture,
  *  2. a spatial panel can be placed and moved every frame in full space,
  *  3. another app's UI (SurfaceControlViewHost) can be shown in that panel and get touches,
@@ -710,7 +710,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.TOP
             setBackgroundColor(Color.WHITE)
             setPadding(24, 24, 24, 24)
-            addView(TextView(context).apply { text = "PuckPhone spike"; textSize = 20f; setTextColor(Color.BLACK) })
+            addView(TextView(context).apply { text = "PuckPhone"; textSize = 20f; setTextColor(Color.BLACK) })
             addView(buttons)
             addView(appButtons)
             addView(manualAlign.buttons())
@@ -771,7 +771,7 @@ class MainActivity : ComponentActivity() {
         /** Between the main window and the puck screen beside it. */
         private const val BESIDE_GAP_M = 0.05f
 
-        // The trackpad is about 58 x 131 mm; the spike shows it twice as large to be easy to see.
+        // The trackpad is about 58 x 131 mm; this shows it twice as large to be easy to see.
         /** The finger cursor stays this long after the fingertip is lost. */
         private const val FINGER_KEPT_MS = 300L
         private const val FINGER_LOG_MS = 2000L

@@ -16,7 +16,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 
 1. `docs/PuckPhone_Film_A4.pdf` の 4 ページ目（星空柄）を**実寸（100%）**で印刷し、パックのトラックパッド面に貼る（試すだけなら普通紙でよい）。
 2. 下の「ビルド」のとおりに `host` と `demoapp`（または `sample`）をビルドし、AURA に入れる。
-3. PuckPhone（アプリ一覧での名前は「PuckPhone Spike」）を開き、許可を求められたら許可する。パックを見ると画面が重なる。「Next app」でアプリを切り替える。
+3. PuckPhone を開き、許可を求められたら許可する。パックを見ると画面が重なる。「Next app」でアプリを切り替える。
 
 ## 対応アプリを作る（SDK 0.1）
 
@@ -53,7 +53,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 | `sample` | `jp.smdlab.puckphone.sample` | SDK の最小のサンプル（水準器：傾き・タッチ・空間の画面） |
 | `unity/` | `jp.smdlab.puckphone`（Unity パッケージ） | Unity 版の SDK。Gradle のビルドには含まれない |
 
-### 対応アプリとの通信（spike 版）
+### 対応アプリとの通信
 
 ホストは対応アプリのサービスに `Messenger` で接続し、次のメッセージをやりとりする（`PuckPhoneProtocol.kt`）。
 

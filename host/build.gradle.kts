@@ -8,7 +8,7 @@ android {
         minSdk = 34
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1-spike"
+        versionName = "0.1.0"
         // The puck is arm64; the OpenCV package carries every ABI otherwise
         ndk { abiFilters += "arm64-v8a" }
     }
