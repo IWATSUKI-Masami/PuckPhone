@@ -63,7 +63,7 @@ class FingerCursorTest {
         assertEquals(false, press.update(0.0))
         assertEquals(true, press.update(-8.0))
         assertEquals(true, press.isDown)
-        assertEquals(false, press.update(2.0))
+        assertEquals(false, press.update(-4.0)) // the shake of a finger held on the film
         assertEquals(true, press.update(9.0))
         assertEquals(false, press.isDown)
         press.update(-8.0)
@@ -72,6 +72,29 @@ class FingerCursorTest {
         assertEquals(true, press.isDown)
         assertEquals(true, press.update(FingerCursor.RELEASE_ABOVE_MM))
         assertEquals(false, press.isDown)
+    }
+
+    @Test
+    fun `a finger that comes back low is not pressing until it comes down`() {
+        val press = FingerCursor.Press()
+        assertEquals(false, press.update(-7.0))
+        assertEquals(false, press.update(-9.0))
+        assertEquals(true, press.update(-13.0))
+    }
+
+    @Test
+    fun `a finger read deep lifts by its rise and presses again by its drop`() {
+        val press = FingerCursor.Press()
+        press.update(0.0)
+        assertEquals(true, press.update(-15.0))
+        assertEquals(false, press.update(-19.0))
+        assertEquals(false, press.update(-14.0)) // the tracking's shake
+        assertEquals(true, press.update(-12.0)) // lifted, though never read above the film
+        assertEquals(false, press.isDown)
+        assertEquals(false, press.update(-15.0)) // not down by enough yet
+        assertEquals(false, press.update(-9.0))
+        assertEquals(true, press.update(-14.5))
+        assertEquals(true, press.isDown)
     }
 
     @Test

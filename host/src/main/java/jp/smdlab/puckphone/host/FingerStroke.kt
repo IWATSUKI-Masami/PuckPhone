@@ -59,7 +59,8 @@ class FingerStroke(private val dragPx: Float = DRAG_PX, private val decideMs: Lo
                 }
                 t - startT >= decideMs -> {
                     state = State.DONE
-                    listOf(Out.Tap(startX, startY))
+                    // Where the finger has settled: it was still coming down when the press was first seen
+                    listOf(Out.Tap(lastX, lastY))
                 }
                 else -> emptyList()
             }
@@ -75,7 +76,7 @@ class FingerStroke(private val dragPx: Float = DRAG_PX, private val decideMs: Lo
     /** The fingertip lifted (or is gone). */
     fun release(): List<Out> {
         val out = when (state) {
-            State.UNDECIDED -> listOf(Out.Tap(startX, startY))
+            State.UNDECIDED -> listOf(Out.Tap(lastX, lastY))
             State.SLIDING -> listOf(Out.Up(lastX, lastY))
             State.IDLE, State.DONE -> emptyList()
         }

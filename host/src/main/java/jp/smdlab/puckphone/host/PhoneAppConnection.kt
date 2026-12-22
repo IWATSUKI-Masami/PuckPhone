@@ -57,6 +57,9 @@ class PhoneAppConnection(
     private var appIndex = 0
     private var spaceSize: Pair<Int, Int>? = null
     private var coverSize: Pair<Int, Int>? = null
+    /** How the shown app wants the finger shown: [P.META_POINTER]'s value, null for the host's ring. */
+    var pointer: String? = null
+        private set
     /** The folio cover's opening angle last told, sent again to each app that is shown. */
     private var openingDeg: Float? = null
 
@@ -81,6 +84,7 @@ class PhoneAppConnection(
         val info = found[appIndex.mod(found.size)]
         spaceSize = P.parseSize(info.metaData?.getString(P.META_SPACE_SCREEN))
         coverSize = P.parseSize(info.metaData?.getString(P.META_COVER_SCREEN))
+        pointer = info.metaData?.getString(P.META_POINTER)
         log("app: ${info.name.substringAfterLast('.')} space screen = ${spaceSize ?: "none"}, cover screen = ${coverSize ?: "none"}")
         onSpaceScreen(spaceSize)
         onCoverScreen(coverSize)

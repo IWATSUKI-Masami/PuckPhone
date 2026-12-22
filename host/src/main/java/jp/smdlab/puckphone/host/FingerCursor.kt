@@ -55,28 +55,41 @@ object FingerCursor {
     /**
      * A press by the fingertip itself: the pad's clicks reach the puck screen only while the system pointer is over
      * it, which it seldom is (the pad moves it far), so the finger coming down onto the film presses and lifting it
-     * releases, with a gap between the two heights against the hand tracking's shake.
+     * releases. The height is read some mm off, by where on the face the finger is (low at the right, over the
+     * keyboard's backspace: a lifted finger read 7 to 11 mm in and never came "above the film", device test
+     * 2026-12-22), so lifting is also a rise from the lowest height seen in the press, and pressing needs a drop
+     * from the highest seen since the last one.
      */
     class Press(private val downBelowMm: Double = PRESS_BELOW_MM, private val upAboveMm: Double = RELEASE_ABOVE_MM) {
         var isDown = false
             private set
+        /** The lowest height in this press, or the highest since the last one; null before any is seen. */
+        private var extremeMm: Double? = null
 
         /** Lifted, whatever was seen: the finger is lost. */
         fun reset() {
             isDown = false
+            extremeMm = null
         }
 
         /** The fingertip's height over the film now (null: no finger over the face); true when [isDown] changed. */
         fun update(aboveMm: Double?): Boolean {
             // No finger seen (hidden, or read too deep) keeps the state: it must be seen lifted to press again
-            val down = when {
-                aboveMm == null -> isDown
-                isDown -> aboveMm < upAboveMm
-                else -> aboveMm < downBelowMm
+            if (aboveMm == null) return false
+            val extreme = extremeMm
+            val down = if (isDown) {
+                aboveMm < upAboveMm && (extreme == null || aboveMm < extreme + LIFT_RISE_MM)
+            } else {
+                // A finger first seen low may be hovering: it is to be seen coming down
+                aboveMm < downBelowMm && extreme != null && aboveMm <= extreme - PRESS_DROP_MM
             }
-            if (down == isDown) return false
-            isDown = down
-            return true
+            if (down != isDown) {
+                isDown = down
+                extremeMm = aboveMm
+                return true
+            }
+            extremeMm = if (extreme == null) aboveMm else if (isDown) minOf(extreme, aboveMm) else maxOf(extreme, aboveMm)
+            return false
         }
     }
 
@@ -84,6 +97,10 @@ object FingerCursor {
     const val PRESS_BELOW_MM = -4.0
     /** And lifted once read this far above the film. */
     const val RELEASE_ABOVE_MM = 6.0
+    /** Or once risen this much from the press's lowest (a finger held on the film reads within about 3 mm). */
+    const val LIFT_RISE_MM = 6.0
+    /** Pressing again takes a drop of this much from the highest since. */
+    const val PRESS_DROP_MM = 5.0
 
     private const val MM_PER_M = 1000.0
     private const val HALF_WIDTH_MM = PuckFilm.FACE_WIDTH_MM / 2

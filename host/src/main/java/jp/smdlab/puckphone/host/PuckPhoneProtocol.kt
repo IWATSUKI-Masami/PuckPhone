@@ -18,6 +18,15 @@ object PuckPhoneProtocol {
     /** Service meta-data: the folio cover's screen size in px, "<width>x<height>" (portrait). Absent = none. */
     const val META_COVER_SCREEN = "jp.smdlab.puckphone.COVER_SCREEN"
 
+    /**
+     * Service meta-data: how the finger is shown over the puck screen. Absent = the host draws a ring;
+     * [POINTER_NONE] = not at all (an app played by tilting); [POINTER_HOVER] = the app shows it itself, from
+     * ACTION_HOVER_MOVE and ACTION_HOVER_EXIT events that come as [MSG_TOUCH] does.
+     */
+    const val META_POINTER = "jp.smdlab.puckphone.POINTER"
+    const val POINTER_NONE = "none"
+    const val POINTER_HOVER = "hover"
+
     const val ROLE_PUCK = 0
     const val ROLE_SPACE = 1
     const val ROLE_COVER = 2

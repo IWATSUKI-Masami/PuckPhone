@@ -65,6 +65,10 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 手帳型ケースのフタの内側に、もう 1 枚の画面を出せる（開くとパックの左に見開きの 2 画面）。
 
 - フタの画面を持つアプリは、meta-data `jp.smdlab.puckphone.COVER_SCREEN` に大きさを書く（例：`600x1300`、パックの画面と同じ px/mm）。
+- 指の位置の見せ方は meta-data `jp.smdlab.puckphone.POINTER` で選ぶ。書かなければ host が黄色い輪を出す。`none` は何も出さない（傾けて遊ぶ迷路）。
+  `hover` は輪を出さず、`ACTION_HOVER_MOVE`／`ACTION_HOVER_EXIT` を `MSG_TOUCH` で送る（メモは、押すと入るキーを光らせる）。
+- 押下はパッドのクリックを優先し、指先の高さは補助に使う（`PressFilter`、`FingerCursor.Press`）。高さは場所によって数 mm 深く読まれるので、
+  絶対値だけでなく、直前からの上がり下がりで判定する。
   役割は `ROLE_COVER`。アプリ側は `createCoverScreen` を実装し、`onFold` で開き角度を受け取る。
 - ホストはフタのパネルをパックの画面パネルの子にし、左の長辺（蝶番）を軸に `180 − 開き角度` だけ回して置く（`Folio.coverPose`）。
   15° 未満では隠す。蝶番が左の長辺なので、そのままでは 90° でフタを真横から見ることになる。そこで、開いた本を覗き込むように、
@@ -74,7 +78,7 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、82 件。host は `:host:testDebugUnitTest`、85 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、85 件。host は `:host:testDebugUnitTest`、98 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|

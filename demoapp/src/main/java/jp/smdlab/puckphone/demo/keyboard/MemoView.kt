@@ -23,6 +23,8 @@ class MemoView(
 ) : View(context) {
 
     private var tracker = KeyTracker()
+    /** The key under the finger before it presses: the one a press would type. */
+    private var aimed: Key? = null
     private val keys = KeyboardLayout.QWERTY
 
     private val keyboard = RectF()
@@ -33,6 +35,7 @@ class MemoView(
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val keyDownPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0, 120, 255) }
     private val keyOnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 215, 255) }
+    private val aimedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 205, 70) }
     private val boardPaint = Paint().apply { color = Color.rgb(210, 215, 222) }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(25, 30, 40)
@@ -64,7 +67,8 @@ class MemoView(
         val pressed = tracker.pressed.values.toSet()
         for (k in keys) drawKey(canvas, k, k in pressed)
         // The key under each thumb, shown large above it: the thumb itself hides the key
-        for (k in pressed) drawBubble(canvas, k)
+        for (k in pressed) drawBubble(canvas, k, isDown = true)
+        if (pressed.isEmpty()) aimed?.let { drawBubble(canvas, it, isDown = false) }
     }
 
     private fun drawMemo(canvas: Canvas) {
@@ -90,6 +94,7 @@ class MemoView(
         val isOn = (k.action == KeyAction.Shift && editor.shift) || (k.action == KeyAction.ToggleKana && !editor.kanaMode)
         val paint = when {
             isDown -> keyDownPaint
+            k == aimed -> aimedPaint
             isOn -> keyOnPaint
             else -> keyPaint
         }
@@ -98,13 +103,16 @@ class MemoView(
         canvas.drawText(label(k), r.centerX(), r.centerY() + labelPaint.textSize * 0.35f, labelPaint)
     }
 
-    private fun drawBubble(canvas: Canvas, k: Key) {
-        if (k.action !is KeyAction.Type) return
+    private fun drawBubble(canvas: Canvas, k: Key, isDown: Boolean) {
+        if (k.action == KeyAction.Space) return
         val r = keyRect(k)
         val w = r.width() * 1.4f
         val h = r.height() * 1.3f
-        val bubble = RectF(r.centerX() - w / 2, r.top - h - r.height() * 0.1f, r.centerX() + w / 2, r.top - r.height() * 0.1f)
-        canvas.drawRoundRect(bubble, w * 0.2f, w * 0.2f, bubblePaint)
+        // Kept on the screen: the backspace is at its edge
+        val left = (r.centerX() - w / 2).coerceIn(0f, width - w)
+        val bubble = RectF(left, r.top - h - r.height() * 0.1f, left + w, r.top - r.height() * 0.1f)
+        canvas.drawRoundRect(bubble, w * 0.2f, w * 0.2f, if (isDown) bubblePaint else aimedPaint)
+        bubbleTextPaint.color = if (isDown) Color.WHITE else Color.rgb(25, 30, 40)
         canvas.drawText(label(k), bubble.centerX(), bubble.centerY() + bubbleTextPaint.textSize * 0.35f, bubbleTextPaint)
     }
 
@@ -125,9 +133,20 @@ class MemoView(
         )
     }
 
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        val key = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null
+        else KeyboardLayout.keyAt(keys, nx(event.x), ny(event.y))
+        if (key != aimed) {
+            aimed = key
+            invalidate()
+        }
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val i = event.actionIndex
         val id = event.getPointerId(i)
+        aimed = null // shown again by the hover after the press
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
                 tracker = tracker.down(id, nx(event.getX(i)), ny(event.getY(i)))
@@ -155,7 +174,7 @@ class MemoView(
 
     private companion object {
         /** The keyboard takes the lower part of the screen, as on a phone. */
-        const val KEYBOARD_FRACTION = 0.4f
+        const val KEYBOARD_FRACTION = 0.5f
         const val KEY_GAP = 0.006f
     }
 }

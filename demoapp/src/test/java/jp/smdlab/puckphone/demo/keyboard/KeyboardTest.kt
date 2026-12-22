@@ -46,6 +46,15 @@ class KeyboardTest {
     }
 
     @Test
+    fun `a tap on the backspace takes the last letter away`() {
+        val x = 503f / 540 // where the finger was over it on the device (2026-12-22), about its middle
+        val (_, typed) = KeyTracker().down(0, x, 0.63f).up(0, x, 0.63f)
+        assertEquals(KeyAction.Backspace, typed?.action)
+        val e = "ka".fold(TextEditor()) { ed, c -> ed.apply(KeyAction.Type(c)) }
+        assertEquals("", e.apply(checkNotNull(typed).action).display)
+    }
+
+    @Test
     fun `two thumbs are tracked apart`() {
         val t = KeyTracker().down(1, 0.05f, 0.1f).down(2, 0.95f, 0.1f)
         val (afterRight, right) = t.up(2, 0.95f, 0.1f)

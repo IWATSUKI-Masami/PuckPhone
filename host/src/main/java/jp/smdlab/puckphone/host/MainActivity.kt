@@ -25,6 +25,8 @@ import androidx.xr.runtime.math.Pose
 import androidx.xr.runtime.math.Quaternion
 import androidx.xr.runtime.math.Ray
 import androidx.xr.runtime.math.Vector3
+import androidx.xr.scenecore.SpatialPointerComponent
+import androidx.xr.scenecore.SpatialPointerIcon
 import androidx.xr.scenecore.ActivityPanelEntity
 import androidx.xr.scenecore.Entity
 import androidx.xr.scenecore.EntityMoveListener
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var fingerLogMs = Long.MIN_VALUE / 2
     private val fingerPress = FingerCursor.Press()
     private val fingerStroke = FingerStroke()
+    private val steadyCursor = SteadyCursor()
     /** When Clear align was first pressed (uptime): a second press soon after clears. */
     private var clearAskedMs = Long.MIN_VALUE / 2
     /** The pad is captured by this window for the aligning guide (taken again whenever it is lost meanwhile). */
@@ -120,6 +123,7 @@ class MainActivity : ComponentActivity() {
         phone.onGuideFelt = { timeMs -> fingerAlign.onPadFelt(timeMs) }
         spaceScreen = SpaceScreenView(this, appLink)
         coverScreen = SpaceScreenView(this, appLink, P.ROLE_COVER)
+        listOf(spaceScreen, coverScreen).forEach { it.onPadHere = phone::takePadFromElsewhere }
         setContentView(buildControls())
         lifecycleScope.launch { startSession() }
         val missing = (FOLLOW_PERMISSIONS + FingerAlign.HAND_TRACKING).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -173,6 +177,11 @@ class MainActivity : ComponentActivity() {
         phone.takePadFromElsewhere(event) || super.dispatchTouchEvent(event)
 
     override fun onPause() {
+        // No frames come while paused: the app must not keep a finger down
+        fingerPress.reset()
+        fingerStroke.release()
+        phone.fingerCursor = null
+        phone.resetPointer()
         fingerAlign.stop()
         follower.stop()
         fingertips.stop()
@@ -226,6 +235,7 @@ class MainActivity : ComponentActivity() {
             parent = checkNotNull(phonePanel),
         ).also { it.setEnabled(false) }
         makeMovable(s)
+        hidePointer(s)
         placeBesideMainWindow(s)
         lifecycleScope.launch {
             kotlinx.coroutines.delay(POSE_LOG_DELAY_MS)
@@ -313,19 +323,24 @@ class MainActivity : ComponentActivity() {
         logFingerCursor(now, onPuck, at)
         if (at != null) {
             fingerSeenMs = now
-            phone.fingerCursor = FingerCursor.toPx(at, PHONE_WIDTH_PX, PHONE_HEIGHT_PX)
+            val (x, y) = FingerCursor.toPx(at, PHONE_WIDTH_PX, PHONE_HEIGHT_PX)
+            phone.fingerCursor = steadyCursor.next(now, x, y)
         } else if (now - fingerSeenMs > FINGER_KEPT_MS || alignGuide.guide != null) {
             // A frame or two without the fingertip (hidden by the hand) keeps the cursor where it was
             phone.fingerCursor = null
+            steadyCursor.reset()
+            // A finger that comes back is seen afresh (one pressing is lifted below)
+            if (!fingerPress.isDown) fingerPress.reset()
         }
         // After the cursor: the tap goes where the finger is now
         val cursor = phone.fingerCursor
         val strokes = when {
             // The finger lost for good (or aligning): whatever it pressed lifts
             cursor == null && fingerPress.isDown -> fingerPress.reset().let { fingerStroke.release() }
-            fingerPress.update(at?.aboveMm) -> if (fingerPress.isDown && cursor != null) {
-                fingerStroke.press(now, cursor.first, cursor.second)
-            } else fingerStroke.release()
+            fingerPress.update(at?.aboveMm) -> {
+                log("指先：${if (fingerPress.isDown) "押した" else "離した"}（高さ %.0f mm）".format(at?.aboveMm ?: Double.NaN))
+                if (fingerPress.isDown && cursor != null) fingerStroke.press(now, cursor.first, cursor.second) else fingerStroke.release()
+            }
             fingerPress.isDown -> fingerStroke.frame(now, cursor?.first, cursor?.second)
             else -> emptyList()
         }
@@ -503,6 +518,14 @@ class MainActivity : ComponentActivity() {
         spacePanel?.let { panel ->
             panel.addComponent(MovableComponent.createCustomMovable(s, false, mainExecutor, homeMover { spaceOnPuck = false; spaceHome = upright(it); panel.setPose(spaceHome) }))
         }
+    }
+
+    /** No system pointer (a hand's ray, the pad's) over the puck screen: the finger is shown by the ring or the app. */
+    private fun hidePointer(s: Session) {
+        val component = SpatialPointerComponent.create(s)
+        val isAdded = phonePanel?.addComponent(component) ?: return
+        if (isAdded) component.spatialPointerIcon = SpatialPointerIcon.NONE
+        log("puck screen's system pointer hidden: $isAdded")
     }
 
     /**

@@ -223,7 +223,12 @@ abstract class PuckPhoneAppService : Service() {
 
     private fun touch(data: Bundle) {
         val event = data.getParcelable(P.KEY_EVENT, MotionEvent::class.java) ?: return
-        shown[P.ROLE_PUCK]?.view?.dispatchTouchEvent(event)
+        val view = shown[P.ROLE_PUCK]?.view
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT ->
+                view?.dispatchGenericMotionEvent(event)
+            else -> view?.dispatchTouchEvent(event)
+        }
         event.recycle()
     }
 

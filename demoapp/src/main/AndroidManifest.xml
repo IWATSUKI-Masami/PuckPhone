@@ -26,6 +26,10 @@
             <intent-filter>
                 <action android:name="jp.smdlab.puckphone.PHONE_APP" />
             </intent-filter>
+            <!-- Played by tilting: no pointer over the maze -->
+            <meta-data
+                android:name="jp.smdlab.puckphone.POINTER"
+                android:value="none" />
         </service>
         <service
             android:name=".MemoAppService"
@@ -34,6 +38,10 @@
             <intent-filter>
                 <action android:name="jp.smdlab.puckphone.PHONE_APP" />
             </intent-filter>
+            <!-- The key under the finger is shown by the keyboard itself -->
+            <meta-data
+                android:name="jp.smdlab.puckphone.POINTER"
+                android:value="hover" />
             <!-- The typed text, large in space -->
             <meta-data
                 android:name="jp.smdlab.puckphone.SPACE_SCREEN"

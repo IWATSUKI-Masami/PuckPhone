@@ -3,6 +3,7 @@ package jp.smdlab.puckphone.host
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
@@ -20,6 +21,8 @@ class SpaceScreenView(
 ) : FrameLayout(context) {
 
     private val surface = SurfaceView(context)
+    /** The pad's events landing here, as its pointer moved here: true when taken for the puck screen. */
+    var onPadHere: (MotionEvent) -> Boolean = { false }
 
     init {
         setBackgroundColor(EMPTY_SCREEN)
@@ -34,6 +37,11 @@ class SpaceScreenView(
             override fun surfaceDestroyed(holder: SurfaceHolder) = appLink.detach(role)
         })
     }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = onPadHere(event) || super.dispatchTouchEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        onPadHere(event) || super.dispatchGenericMotionEvent(event)
 
     /** The app chosen has this screen: ask it to draw now if the surface is already sized. */
     fun attachIfReady() = appLink.attach(role, surface)

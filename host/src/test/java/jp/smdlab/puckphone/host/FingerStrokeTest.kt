@@ -11,7 +11,7 @@ class FingerStrokeTest {
         val s = FingerStroke(dragPx = 50f, decideMs = 250)
         assertEquals(emptyList<Out>(), s.press(0, 100f, 200f))
         assertEquals(emptyList<Out>(), s.frame(100, 110f, 205f))
-        assertEquals(listOf(Out.Tap(100f, 200f)), s.frame(260, 112f, 204f))
+        assertEquals(listOf(Out.Tap(112f, 204f)), s.frame(260, 112f, 204f)) // where it settled
         assertEquals(emptyList<Out>(), s.frame(400, 300f, 204f)) // decided: no slide after
         assertEquals(emptyList<Out>(), s.release())
     }
@@ -20,7 +20,8 @@ class FingerStrokeTest {
     fun `a press lifted before the time to decide is a tap`() {
         val s = FingerStroke(dragPx = 50f, decideMs = 250)
         s.press(0, 100f, 200f)
-        assertEquals(listOf(Out.Tap(100f, 200f)), s.release())
+        s.frame(100, 140f, 200f)
+        assertEquals(listOf(Out.Tap(140f, 200f)), s.release()) // the key it was last over
     }
 
     @Test
