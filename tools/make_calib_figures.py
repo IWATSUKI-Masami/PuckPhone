@@ -27,7 +27,7 @@ def fig_touch(lang):
     head, camera, _, _ = f3.glasses(ax, centre, ahead, scale=2.1)
     h = f3.head_axes(ahead)
     f3.triad(ax, head, h, ["$X_H$", "$Y_H$", "$Z_H$"], m.HEAD, length=0.55)
-    f3.text(ax, head, "頭 $H$", m.HEAD, dx=-1.45, dy=0.9, size=10)
+    f3.text(ax, head, "頭 $H$", m.HEAD, dx=-1.75, dy=0.9, size=10)
     f3.triad(ax, camera, f3.camera_axes(ahead), ["$X_C$", "$Y_C$", "$Z_C$"], m.CAMERA, length=0.5, size=8.5)
     f3.text(ax, camera, "カメラ $C$", m.CAMERA, dx=0.75, dy=0.75)
     # The puck, held tilted toward the face, with its film and the targets
