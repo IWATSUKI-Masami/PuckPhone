@@ -5,7 +5,7 @@ import kotlin.math.sqrt
 
 /**
  * Where the space screen goes: just above the tracked puck ([abovePuck]), or, called to the eyes ([inFrontOf]),
- * [DISTANCE_M] along the gaze, a little below it. Upright and turned (about y only) to face the head; null where the
+ * some way along the gaze, a little below it. Upright and turned (about y only) to face the head; null where the
  * inputs give no place. Pure geometry in the activity space (y up, metres).
  */
 object SpaceHome {
@@ -19,7 +19,8 @@ object SpaceHome {
      * In front of a head at ([hx], [hy], [hz]) looking along ([fx], [fy], [fz]) (need not be of unit length); null
      * for no direction. Looking straight up or down, the panel still turns to the head's last horizontal heading.
      */
-    fun inFrontOf(hx: Float, hy: Float, hz: Float, fx: Float, fy: Float, fz: Float): Place? {
+    fun inFrontOf(hx: Float, hy: Float, hz: Float, fx: Float, fy: Float, fz: Float,
+        distanceM: Float = DISTANCE_M, belowGazeM: Float = BELOW_GAZE_M): Place? {
         val length = sqrt(fx * fx + fy * fy + fz * fz)
         if (!(length > 1e-6f)) return null
         val ux = fx / length
@@ -27,7 +28,7 @@ object SpaceHome {
         val uz = fz / length
         // Facing the head: the panel's +z is the gaze reversed, kept level
         val turn = if (ux * ux + uz * uz < 1e-6f) 0f else Math.toDegrees(atan2(-ux, -uz).toDouble()).toFloat()
-        return Place(hx + ux * DISTANCE_M, hy + uy * DISTANCE_M - BELOW_GAZE_M, hz + uz * DISTANCE_M, turn).takeIf { it.isFinite }
+        return Place(hx + ux * distanceM, hy + uy * distanceM - belowGazeM, hz + uz * distanceM, turn).takeIf { it.isFinite }
     }
 
     /**

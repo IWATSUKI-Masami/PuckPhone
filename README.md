@@ -120,7 +120,7 @@ The inside of a folio case's cover can hold one more screen, so that opening it 
 
 ## The demo apps
 
-The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 158, sdk 11, sample 5).
+The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 173, sdk 11, sample 5).
 The screens can be tried on an ordinary Android phone with only the demo app installed; the phone's tilt stands in for the puck's.
 
 | Package | Contents |
@@ -146,6 +146,11 @@ Patterns are the default because, of four kinds of film compared on a desk, they
 
 Worn on an AURA (2026-12-22), the screen follows slightly behind when the puck moves, lands almost exactly on it when it stops, and keeps
 following with much of the pattern hidden. The accuracy for each hidden share has not been measured.
+
+**When the puck is out of sight** (`PuckScreenPlace.kt`), its screen stays where it was for about a second, faint. If the puck is still not seen,
+the screen floats about 55 cm before your eyes, a little below the gaze and larger, and stands still in the room; it comes along only when you look
+elsewhere for a while. When the puck is seen again, the screen glides back onto it. The screen in space stays where it was.
+Just after the start, nothing is shown for up to 3 seconds while the puck is being found.
 
 **The delay is reduced by predicting ahead** (`PoseLead.kt`, 70 ms). In a 75-second hand-held recording, the OS's position arrived about 90 ms
 behind the puck's gyro and was updated about 28 times a second (drawing: 72). Computed on that recording, assuming a 90 ms delay, the 70 ms lead

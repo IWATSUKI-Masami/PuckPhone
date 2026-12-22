@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var swaying = false
     /** Where the puck screen and the space screen stand; the user can move both by grabbing them. */
     private var phoneHome = PHONE_HOME
+    /** Where the puck screen is while the puck is followed: on it, or, the puck out of sight, before the eyes. */
+    private val puckScreenPlace = PuckScreenPlace()
     /** Where the space screen stands: over the puck ([placeSpaceOnPuck]), moved by hand, or called to the eyes ([callSpaceToEyes]). */
     private var spaceHome = Pose(SPACE_HOME)
     private val startNanos = System.nanoTime()
@@ -253,6 +255,7 @@ class MainActivity : ComponentActivity() {
         fingerAlign.stop()
         follower.stop()
         fingertips.stop()
+        puckScreenPlace.reset()
         tilt.stop()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onPause()
@@ -363,17 +366,30 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Lays the puck screen on the real puck, at the size of its face, while the camera sees the puck;
-     * false when it does not (the screen then stands beside the window).
+     * Lays the puck screen on the real puck, at the size of its face, while the camera sees the puck, and else floats
+     * it before the eyes ([PuckScreenPlace]); false when neither can be (it then stands beside the window).
      */
     private fun placeOnPuck(panel: PanelEntity): Boolean {
         val s = session ?: return false
-        val onPuck = follower.latest() ?: return false
-        panel.setPose(s.activityPoseOf(onPuck.panelToWorld))
-        // AURA sizes a panel by its pixels (about 2550 px/m): scaled down to the face's width
-        val shown = panel.size.width
-        if (shown > 0f) panel.setScale(onPuck.faceWidthM / shown)
+        val onPuck = follower.latest()?.let { PuckScreenPlace.Shown(s.activityPoseOf(it.panelToWorld), it.faceWidthM) }
+        val head = follower.headNow()?.let(s::activityPoseOf)
+        val wasFloating = puckScreenPlace.isFloating
+        val place = puckScreenPlace.next(SystemClock.uptimeMillis(), onPuck, head, bookTurn()) ?: return false
+        if (puckScreenPlace.isFloating != wasFloating) log(if (wasFloating) "画面：パックの上に戻す" else "画面：パックが見えないので、目の前に浮かべる")
+        // AURA sizes a panel by its pixels (about 2550 px/m): scaled down to the width wanted
+        val width = panel.size.width
+        if (!(width > 0f)) return false
+        panel.setPose(place.pose)
+        panel.setScale(place.widthM / width)
+        if (panel.getAlpha() != place.alpha) panel.setAlpha(place.alpha)
         return true
+    }
+
+    /** With a folio cover, a screen off the puck is held turned so the eyes look into the open book. */
+    private fun bookTurn(): Quaternion {
+        if (coverSize == null) return Quaternion.Identity
+        val turn = Folio.turnAboutY(Folio.holdTurnDeg(fold.openingDeg))
+        return Quaternion(turn[0], turn[1], turn[2], turn[3])
     }
 
     /**
@@ -574,13 +590,15 @@ class MainActivity : ComponentActivity() {
     /** Test 2: move the panel a little every frame (later: follow the tracked puck). */
     private fun placePhonePanel(frameTimeNanos: Long) {
         val panel = phonePanel ?: return
-        if (following && placeOnPuck(panel)) return
+        // While aligning by finger nothing may stand before the eyes
+        val isAligning = alignGuide.guide != null && follower.latest() == null
+        if (following && !isAligning && placeOnPuck(panel)) return
+        puckScreenPlace.reset()
         if (panel.getScale() != 1f) panel.setScale(1f)
+        if (panel.getAlpha() != 1f) panel.setAlpha(1f)
         val t = (frameTimeNanos - startNanos) / 1e9f
         val dx = if (swaying) SWAY_M * sin(t) else 0f
-        // With a folio cover, held turned so the eyes look into the open book
-        val turn = if (coverSize != null) Folio.turnAboutY(Folio.holdTurnDeg(fold.openingDeg)) else floatArrayOf(0f, 0f, 0f, 1f)
-        panel.setPose(Pose(Vector3(phoneHome.x + dx, phoneHome.y, phoneHome.z), Quaternion(turn[0], turn[1], turn[2], turn[3])))
+        panel.setPose(Pose(Vector3(phoneHome.x + dx, phoneHome.y, phoneHome.z), bookTurn()))
     }
 
     /**
