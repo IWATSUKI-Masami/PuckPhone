@@ -20,7 +20,7 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 
 | | 場所 | 入れ方 |
 |---|---|---|
-| Android 版（Kotlin） | [sdk/README.md](sdk/README.md)、サンプルは `sample` | ソースから `./gradlew.sh :sdk:publishToMavenLocal` |
+| Android 版（Kotlin） | [sdk/README.md](sdk/README.md)、サンプルは `sample` | ソースから `./gradlew :sdk:publishToMavenLocal` |
 | Unity 版（Unity 6.6） | [unity/jp.smdlab.puckphone/README.md](unity/jp.smdlab.puckphone/README.md)、サンプル「Ball Tray」付き | Package Manager の **Install package from git URL** に `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
 
 対応アプリのサービスには、AURA に入っているほかのアプリからも接続できる。接続してきた相手が PuckPhone かどうかは、まだ確かめていない。
@@ -261,8 +261,14 @@ python tools/match_film.py frames captures/<フィルムの撮影> aruco  lens.j
 
 ## ビルド
 
-Android Studio は不要。Unity 6000.6.11f1 に同梱の JDK 17・Android SDK（platform 36）・Gradle 9.3.1 を使う
-（そのため Android Gradle Plugin は Unity と同じ 9.1.1）。`local.properties` の `sdk.dir` に Unity の SDK を書く（Git 管理外）。
+JDK 17 以降と Android SDK（platform 36）が要る。Android Studio でこのフォルダを開くか、環境変数 `JAVA_HOME` と `ANDROID_HOME` を設定して：
+
+```bash
+./gradlew assembleDebug                         # Windows の PowerShell では .\gradlew assembleDebug
+```
+
+Android Studio がなくても、Windows に Unity 6000.6.11f1 があれば、同梱の JDK 17・Android SDK・Gradle 9.3.1 を使える
+（そのため Android Gradle Plugin は Unity と同じ 9.1.1）。`local.properties` の `sdk.dir` に Unity の SDK を書き（Git 管理外）、Git Bash で：
 
 ```bash
 ./gradlew.sh assembleDebug                      # Unity 同梱の JDK と Gradle で実行する（gradlew.sh の中身を参照）

@@ -4,7 +4,7 @@ XREAL AURA のパックの上に画面を出すアプリ（PuckPhone の対応�
 ふつうの Android の `View` を返すだけで、PuckPhone（ホスト）がパックの表面と空間に表示し、タッチと傾きを届けます。
 XR の知識も、XR 用のライブラリも要りません。
 
-- 必要なもの：minSdk 34、compileSdk 36 以上、Kotlin、AURA に入れた PuckPhone（`host`）
+- 必要なもの：JDK 17 以降、Android SDK（platform 36）、minSdk 34、compileSdk 36 以上、Kotlin、AURA に入れた PuckPhone（`host`）
 - 最小のサンプル：[`../sample`](../sample)（水準器）。全機能の例：[`../demoapp`](../demoapp)
 
 ## 1. ライブラリを入れる
@@ -12,7 +12,7 @@ XR の知識も、XR 用のライブラリも要りません。
 同じ PC で使うなら、このリポジトリで一度だけ発行します。
 
 ```bash
-./gradlew.sh :sdk:publishToMavenLocal
+./gradlew :sdk:publishToMavenLocal
 ```
 
 使う側のプロジェクト：
@@ -26,7 +26,7 @@ dependencyResolutionManagement {
 dependencies { implementation("jp.smdlab.puckphone:sdk:0.1.0") }
 ```
 
-ファイルで渡すなら、`./gradlew.sh :sdk:assembleRelease` でできる `sdk/build/outputs/aar/sdk-release.aar` を
+ファイルで渡すなら、`./gradlew :sdk:assembleRelease` でできる `sdk/build/outputs/aar/sdk-release.aar` を
 `app/libs/` に置き、`implementation(files("libs/sdk-release.aar"))` と書きます。
 
 ## 2. アプリを書く
