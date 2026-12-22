@@ -1,0 +1,6 @@
+{
+  "name": "jp.smdlab.puckphone.editor",
+  "rootNamespace": "PuckPhone.Editor",
+  "references": ["jp.smdlab.puckphone"],
+  "includePlatforms": ["Editor"]
+}

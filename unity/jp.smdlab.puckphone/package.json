@@ -1,0 +1,18 @@
+{
+  "name": "jp.smdlab.puckphone",
+  "version": "0.1.0",
+  "displayName": "PuckPhone SDK",
+  "description": "Makes a Unity app whose screens are drawn on the XREAL AURA compute puck and in space by the PuckPhone host.",
+  "unity": "6000.6",
+  "author": { "name": "SMDLab" },
+  "dependencies": {
+    "com.unity.modules.androidjni": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Ball Tray",
+      "description": "Balls rolled by tilting the puck, on the puck and in space, the cover's angle on the folio cover, with touch, buttons and a 3D model. Needs URP and the Input System.",
+      "path": "Samples~/BallTray"
+    }
+  ]
+}
