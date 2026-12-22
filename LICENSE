@@ -1,3 +1,8 @@
+This license covers everything in this repository except:
+- host/ (the PuckPhone app itself): PolyForm Noncommercial 1.0.0, see host/LICENSE.md and host/NOTICE.md
+- the film pattern designs, wherever they appear: see LICENSE-PATTERNS.md
+- third-party files that carry their own license (such as the Gradle wrapper)
+
 MIT License
 
 Copyright (c) 2026 Masami Iwatsuki

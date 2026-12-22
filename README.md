@@ -292,4 +292,10 @@ $adb = "C:\Program Files\Unity\Hub\Editor\6000.6.11f1\Editor\Data\PlaybackEngine
 
 ## ライセンス
 
-プログラムは [MIT](LICENSE)。フィルムの絵柄（星空柄・テラゾー柄）は対象外で、[個人利用と開発は自由、販売は不可](LICENSE-PATTERNS.md)。
+| 対象 | ライセンス | 商用利用 |
+|---|---|---|
+| 本体（`host`） | [PolyForm Noncommercial 1.0.0](host/LICENSE.md)（[説明と追加の許可](host/NOTICE.md)） | 不可。対応アプリの開発・試験・展示に使うのは、営利のアプリでもよい |
+| SDK（`sdk`、`unity`）、デモ、サンプル、そのほか | [MIT](LICENSE) | 可 |
+| フィルムの絵柄（星空柄・テラゾー柄） | [CC BY-NC 4.0 と追加の許可](LICENSE-PATTERNS.md) | 販売は不可 |
+
+本体の商用利用や、絵柄を使った製品の希望は、Issue で相談してください。
