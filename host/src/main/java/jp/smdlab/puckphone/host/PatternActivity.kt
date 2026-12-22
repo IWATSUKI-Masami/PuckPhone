@@ -137,7 +137,7 @@ class PatternActivity : ComponentActivity() {
     private fun describe(result: Looked): String = buildString {
         append(result.quality.verdict.label)
         result.quality.faults.forEach { append("\n・").append(it.advice) }
-        result.sameAs?.let { append("\n・「$it」とそっくりなので、見分けられません") }
+        result.sameAs?.let { append("\n・登録済みの「$it」とそっくりなので、登録できません") }
         append("\n\n画像だけから見た目安です。印刷して確かめてください。")
     }
 
@@ -152,7 +152,10 @@ class PatternActivity : ComponentActivity() {
             }
             name.text.clear()
             showKept()
-            look() // the same again would now be refused
+            // Not looked at again: it would now be said to be like itself. Moving it does look again
+            lookJob?.cancel()
+            looked = null
+            verdict.text = "「${entry.label}」として登録しました。"
             tell("「${entry.label}」を登録しました。「印刷用 PDF」で印刷して、パックに貼ってください。")
         }
     }
