@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.params.OutputConfiguration
@@ -12,11 +13,13 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import java.util.concurrent.Executor
 
 /**
  * The glasses' camera as grey frames of [width] x [height] (its Y plane), each given to [onFrame]
- * on the camera's own thread with its time (the sensor's, ns). The pixels are reused: copy what you keep.
+ * on the camera's own thread with when it was taken (elapsed realtime, ns; null when the camera's time cannot be
+ * used). The pixels are reused: copy what you keep.
  * After an error it opens again. [close] ends it; [onClosed] then runs on the camera's thread, after the last frame.
  */
 class PuckCamera(
@@ -25,7 +28,7 @@ class PuckCamera(
     private val height: Int,
     private val log: (String) -> Unit,
     private val onClosed: () -> Unit = {},
-    private val onFrame: (pixels: ByteArray, timeNanos: Long) -> Unit,
+    private val onFrame: (pixels: ByteArray, takenNanos: Long?) -> Unit,
 ) {
     private val manager = context.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("puck camera").apply { start() }
@@ -43,6 +46,8 @@ class PuckCamera(
     private var failures = 0
     private var lastFailureLogMs = 0L
     private var wrongSizeLogged = false
+    /** Whether the camera stamps its frames with elapsed realtime (else with the monotonic clock). */
+    private var stampsRealtime = false
 
     fun start() = handler.post { if (!closed && device == null && !opening) open() }
 
@@ -59,6 +64,9 @@ class PuckCamera(
         closeCamera() // what a failed open left
         val mine = ++generation
         val id = runCatching { manager.cameraIdList.firstOrNull() }.getOrNull() ?: return log("カメラが見つからない")
+        stampsRealtime = runCatching {
+            manager.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
+        }.getOrNull() == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
         opening = true
         val r = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, MAX_IMAGES)
         r.setOnImageAvailableListener({ take(it) }, handler)
@@ -120,8 +128,9 @@ class PuckCamera(
                 wrongSizeLogged = true
                 return
             }
-            runCatching { onFrame(greyOf(it), it.timestamp) }.onFailure { e ->
-                val now = android.os.SystemClock.uptimeMillis()
+            val taken = CaptureClock.taken(it.timestamp, stampsRealtime, SystemClock.elapsedRealtimeNanos(), System.nanoTime())
+            runCatching { onFrame(greyOf(it), taken) }.onFailure { e ->
+                val now = SystemClock.uptimeMillis()
                 if (now - lastFailureLogMs >= FAILURE_LOG_MS) log("フレームの処理に失敗（続ける）: $e")
                 lastFailureLogMs = now
             }

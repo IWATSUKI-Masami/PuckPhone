@@ -39,10 +39,52 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val uptimeMs: Long,
         /** A folio cover's opening angle, when its film was seen with the puck's (null: not seen). */
         val coverOpeningDeg: Float? = null,
-    )
+        /** The turn sensor when the frame was taken, and how it lies on the face; null when it is not to be used. */
+        val gyro: GyroAt? = null,
+        /** As the camera alone had it, when gravity picked the plane's other pose; null when this is that. */
+        val byCamera: OnPuck? = null,
+    ) {
+        /** The same sighting with the face turned to [faceToWorld]. */
+        fun movedTo(faceToWorld: Rigid): OnPuck {
+            val face = headToWorld.inverse() * faceToWorld
+            return OnPuck(faceToWorld * PANEL_TO_FACE, face * PANEL_TO_FACE, face, headToWorld, faceWidthM, markers, uptimeMs, coverOpeningDeg, gyro, byCamera)
+        }
+
+        /**
+         * The face in its other pose instead. The cover's angle is left out: the cover's own pose may be the one tipped
+         * the same wrong way as the face's was, and against the right face it would read as folded.
+         */
+        fun insteadAt(faceToWorld: Rigid): OnPuck = movedTo(faceToWorld).let {
+            OnPuck(it.panelToWorld, it.panelToHead, it.faceToHead, headToWorld, faceWidthM, markers, uptimeMs, null, gyro, byCamera = this)
+        }
+    }
+
+    class GyroAt(val sensor: Rigid, val sensorToFace: Rigid)
+
+    /** What helps the camera, each step with the ones before it; to compare them on the device. */
+    enum class Assist(val label: String) {
+        NONE("なし（カメラだけ）"),
+        TIME("撮影の時刻をそろえる"),
+        GYRO("撮影の時刻＋ジャイロ"),
+    }
+
+    @Volatile var assist = Assist.GYRO
+        private set
+
+    fun nextAssist(): Assist = Assist.entries[(assist.ordinal + 1) % Assist.entries.size].also { assist = it }
 
     private val latestSeen = AtomicReference<OnPuck?>(null)
     private val head = AtomicReference<Rigid?>(null)
+    private val headHistory = PoseHistory()
+    private val gyro = PuckGyro(activity, log)
+    /** How the turn sensor lies on the front face and on the back; kept over stops. Used on the camera thread. */
+    private val frontAxes = GyroAxes()
+    private val backAxes = GyroAxes()
+    private var tookMsSum = 0.0
+    private var timed = 0
+    private var tipped = 0
+    /** How far up by the sensor is from the world's y (°), smoothed over certain frames; gravity is trusted only while small. */
+    private var upErrorDeg: Double? = null
     private var camera: PuckCamera? = null
     /** Loading OpenCV and the calibration (off the main thread), then starting; null when stopped. */
     private var startJob: Job? = null
@@ -83,8 +125,18 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     val isRunning: Boolean
         get() = startJob != null
 
-    /** Where the puck screen goes, if the puck was seen just now. */
-    fun latest(): OnPuck? = latestSeen.get()?.takeIf { SystemClock.uptimeMillis() - it.uptimeMs < FRESH_MS }
+    /** Where the puck screen goes, if the puck was seen just now: turned on since then as its gyro says. */
+    fun latest(): OnPuck? {
+        val seen = lastSeen() ?: return null
+        val then = seen.gyro?.takeIf { assist == Assist.GYRO } ?: return seen
+        val now = gyro.now() ?: return seen
+        return seen.movedTo(GyroAxes.turned(seen.headToWorld * seen.faceToHead, then.sensorToFace, then.sensor, now))
+    }
+
+    /** As the camera last saw the puck, if just now, with nothing added: for measuring. */
+    fun lastMeasured(): OnPuck? = lastSeen()?.let { it.byCamera ?: it }
+
+    private fun lastSeen(): OnPuck? = latestSeen.get()?.takeIf { SystemClock.uptimeMillis() - it.uptimeMs < FRESH_MS }
 
     /** The head in the world (perception space) now, while tracked. */
     fun headNow(): Rigid? = head.get()
@@ -107,8 +159,9 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
                 stop()
                 return@launch
             }
-            camera = PuckCamera(activity, c.width, c.height, log, onClosed = t::close) { pixels, _ -> onFrame(t, c, pixels) }
+            camera = PuckCamera(activity, c.width, c.height, log, onClosed = t::close) { pixels, taken -> onFrame(t, c, pixels, taken) }
                 .also { it.start() }
+            gyro.start()
             log("追跡：パックのフィルムを探す（レンズ %.0f px：%s、カメラは頭の中心から %.1f cm：%s）".format(c.fx, c.lensSource,
                 100 * kotlin.math.sqrt(c.cameraToHead.translation.sumOf { it * it }), c.headSource))
         }
@@ -123,8 +176,9 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         // The tracker is released on the camera's thread once the camera is closed (onClosed)
         camera?.close()
         camera = null
+        gyro.stop()
         latestSeen.set(null)
-        head.set(null)
+        setHead(null)
         if (wasRunning) log("追跡：止めた")
     }
 
@@ -158,44 +212,101 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         headJob = activity.lifecycleScope.launch {
             try {
                 ArDevice.getInstance(session).state.collect { state ->
-                    head.set(if (state.trackingState == TrackingState.TRACKING) rigidOf(state.devicePose) else null)
+                    setHead(if (state.trackingState == TrackingState.TRACKING) rigidOf(state.devicePose) else null)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log("追跡：頭の追跡が止まった: $e")
-                head.set(null)
+                setHead(null)
             }
         }
         return true
     }
 
-    /** On the camera thread. */
-    private fun onFrame(t: PuckTracker, c: CameraCalibration, pixels: ByteArray) {
+    private fun setHead(pose: Rigid?) {
+        head.set(pose)
+        if (pose == null) headHistory.clear() else headHistory.add(SystemClock.elapsedRealtimeNanos(), pose)
+    }
+
+    /** On the camera thread. [taken]: when, as elapsed realtime; null when not known. */
+    private fun onFrame(t: PuckTracker, c: CameraCalibration, pixels: ByteArray, taken: Long?) {
         frames++
         val found = t.find(pixels)
-        val headToWorld = head.get()
+        val help = assist
+        // The head and the sensor as they were when the frame was taken, not now that the markers are found
+        val headThen = if (help != Assist.NONE && taken != null) headHistory.at(taken) else null
+        val headToWorld = headThen ?: head.get()
+        if (taken != null) {
+            tookMsSum += (SystemClock.elapsedRealtimeNanos() - taken) / NANOS_PER_MS
+            timed++
+        }
         if (found != null && headToWorld != null) {
             foundFrames++
-            val n = nudge.get()
-            val cameraToHead = Rigid(c.cameraToHead.rotation, DoubleArray(3) { c.cameraToHead.translation[it] + n[it] })
-            val faceToHead = cameraToHead * found.faceToCamera
-            val panelToHead = faceToHead * PANEL_TO_FACE
-            val panelToWorld = headToWorld * panelToHead
-            val opening = found.coverToCamera?.let { Folio.openingDeg(found.faceToCamera, it) }
-            latestSeen.set(OnPuck(panelToWorld, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(), found.markers, SystemClock.uptimeMillis(), opening))
+            latestSeen.set(sighting(c, found, headToWorld, taken, help, sameMoment = headThen != null))
         }
+        logTracking(t, found, headToWorld != null)
+    }
+
+    /**
+     * Where the puck screen lies by [found], and what the gyro needs to turn it on from there. [sameMoment]:
+     * [headToWorld] is the head as the frame was taken, so the camera's turns can be compared with the sensor's.
+     */
+    private fun sighting(c: CameraCalibration, found: PuckTracker.Found, headToWorld: Rigid, taken: Long?, help: Assist, sameMoment: Boolean): OnPuck {
+        val n = nudge.get()
+        val cameraToHead = Rigid(c.cameraToHead.rotation, DoubleArray(3) { c.cameraToHead.translation[it] + n[it] })
+        val axes = if (found.onBack) backAxes else frontAxes
+        val sensor = taken?.let(gyro::at)
+        val certain = found.otherToCamera == null && sameMoment
+        val cameraToWorld = headToWorld * cameraToHead
+        if (sensor != null && taken != null && certain) axes.add(taken, cameraToWorld * found.faceToCamera, sensor)
+        val gyroAt = sensor?.let { s -> axes.sensorToFace?.let { GyroAt(s, it) } }
+        if (gyroAt != null && certain) {
+            val e = upError(cameraToWorld * found.faceToCamera, gyroAt)
+            upErrorDeg = upErrorDeg?.let { it + (e - it) * UP_SMOOTHING } ?: e
+        }
+        val faceToHead = cameraToHead * found.faceToCamera
+        val panelToHead = faceToHead * PANEL_TO_FACE
+        val opening = found.coverToCamera?.let { Folio.openingDeg(found.faceToCamera, it) }
+        val measured = OnPuck(headToWorld * panelToHead, panelToHead, faceToHead, headToWorld, (found.faceWidthMm / MM_PER_M).toFloat(),
+            found.markers, SystemClock.uptimeMillis(), opening, gyroAt)
+        if (help != Assist.GYRO || gyroAt == null) return measured
+        return upright(found, cameraToWorld, gyroAt)?.let(measured::insteadAt) ?: measured
+    }
+
+    /** Of the plane's two poses, when both fit: the other one, in the world, if gravity says so clearly; else null. */
+    private fun upright(found: PuckTracker.Found, cameraToWorld: Rigid, at: GyroAt): Rigid? {
+        val other = cameraToWorld * (found.otherToCamera ?: return null)
+        if ((upErrorDeg ?: return null) > UP_TRUSTED_DEG) return null
+        if (upError(cameraToWorld * found.faceToCamera, at) - upError(other, at) < CLEARLY_DEG) return null
+        tipped++
+        return other
+    }
+
+    private fun upError(faceToWorld: Rigid, at: GyroAt) = GyroAxes.upErrorDeg(faceToWorld, at.sensorToFace, at.sensor)
+
+    /** Every [LOG_EVERY_MS]: how the tracking does. */
+    private fun logTracking(t: PuckTracker, found: PuckTracker.Found?, headTracked: Boolean) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastLogMs >= LOG_EVERY_MS) {
-            lastLogMs = now
-            val z = found?.faceToCamera?.translation?.get(2)
-            log("追跡：%d/%d フレームで見つけた%s%s（いま見えるマーカー %s）".format(foundFrames, frames,
-                found?.let { "、マーカー ${it.markers} 個、距離 %.0f mm、誤差 %.1f px".format((z ?: 0.0) * MM_PER_M, it.rmsPx) +
-                    (it.coverToCamera?.let { cover -> "、表紙 %.0f°".format(Folio.openingDeg(it.faceToCamera, cover)) } ?: "") } ?: "",
-                if (headToWorld == null) "（頭の位置が取れていない）" else "", t.lastIds))
-            frames = 0
-            foundFrames = 0
-        }
+        if (now - lastLogMs < LOG_EVERY_MS) return
+        lastLogMs = now
+        val z = found?.faceToCamera?.translation?.get(2)
+        log("追跡：%d/%d フレームで見つけた%s%s（いま見えるマーカー %s）".format(foundFrames, frames,
+            found?.let { "、マーカー ${it.markers} 個、距離 %.0f mm、誤差 %.1f px".format((z ?: 0.0) * MM_PER_M, it.rmsPx) +
+                (it.coverToCamera?.let { cover -> "、表紙 %.0f°".format(Folio.openingDeg(it.faceToCamera, cover)) } ?: "") } ?: "",
+            if (headTracked) "" else "（頭の位置が取れていない）", t.lastIds))
+        log("補助：${assist.label}。撮影から ${if (timed > 0) "%.0f ms".format(tookMsSum / timed) else "？（時刻が使えない）"}、" +
+            "ジャイロ 表＝${stateOf(frontAxes)}・裏＝${stateOf(backAxes)}、上向きの差 ${upErrorDeg?.let { "%.0f°".format(it) } ?: "？"}、重力で選び直し $tipped 回")
+        frames = 0
+        foundFrames = 0
+        tookMsSum = 0.0
+        timed = 0
+        tipped = 0
+    }
+
+    private fun stateOf(axes: GyroAxes): String {
+        val rest = axes.unexplained?.let { "、合わない分 %.0f%%".format(it * 100) } ?: ""
+        return (if (axes.sensorToFace != null) "使える" else "確認中") + rest
     }
 
     companion object {
@@ -203,6 +314,12 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         const val FRESH_MS = 400L
         const val LOG_EVERY_MS = 3000L
         private const val MM_PER_M = 1000.0
+        private const val NANOS_PER_MS = 1e6
+        /** Gravity picks the plane's other pose only when it fits better by this much. */
+        private const val CLEARLY_DEG = 10.0
+        /** Gravity picks no pose while certain poses are further than this from it. */
+        private const val UP_TRUSTED_DEG = 8.0
+        private const val UP_SMOOTHING = 0.1
 
         /**
          * The puck screen's axes (x right, y up, z toward the viewer, from its centre) on the face's (x right,

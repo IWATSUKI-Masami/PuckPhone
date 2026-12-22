@@ -74,7 +74,7 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、82 件。host の `Folio` は `:host:testDebugUnitTest`、5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh :demoapp:testDebugUnitTest`、82 件。host は `:host:testDebugUnitTest`、80 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|
@@ -139,6 +139,11 @@ XREAL AURA（Android XR グラス）のコンピュートパックを、擬似�
   **90〜180° では両方見つかり、角度の誤差は中央値 0.4〜1.3°、最大 3°**。60° では半分ほどで見失い、30° では内側が斜めすぎて見えない。
   「閉じる」は角度ではなく、内側が見えなくなり外側（裏面フィルム）が見えることで判定する
 
+## 追跡の補助（撮影の時刻・ジャイロ・重力）
+
+画像を撮ってから表示するまでのずれを、撮影時刻の頭の姿勢と、パックの向きのセンサーで減らす（向きだけ。位置は補えない）。
+「Assist」ボタンで切り替えて比べる。しくみと実機での確かめ方は `docs/device-test-gyro.md`。**実機では未確認**。
+
 ## カメラの校正と撮影（追跡の精度を決める）
 
 重ね合わせの精度には、校正が2つ要る。①カメラのレンズ（焦点距離・中心・歪み）。②カメラと目の位置関係。
@@ -171,6 +176,7 @@ Android Studio は不要。Unity 6000.6.11f1 に同梱の JDK 17・Android SDK�
 ```bash
 ./gradlew.sh assembleDebug                      # Unity 同梱の JDK と Gradle で実行する（gradlew.sh の中身を参照）
 ./gradlew.sh :demoapp:testDebugUnitTest         # 単体テスト
+./gradlew.sh :host:testDebugUnitTest            # host の単体テスト
 ```
 
 ```powershell

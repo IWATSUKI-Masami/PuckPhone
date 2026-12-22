@@ -103,7 +103,7 @@ class FingerAlign(
         }
         val wanted = PLACES[t.round.coerceAtMost(ROUNDS - 1)].panelToHead()
         // Only a puck seen just now: the finger is put in the axes of the head the camera frame was placed with
-        val onPuck = follower.latest()?.takeIf { now - it.uptimeMs <= SAMPLE_FRESH_MS }
+        val onPuck = follower.lastMeasured()?.takeIf { now - it.uptimeMs <= SAMPLE_FRESH_MS }
         val diff = onPuck?.panelToHead?.differenceTo(wanted)
         val matched = diff != null && diff[0] <= FRAME_NEAR_M && diff[1] <= FRAME_NEAR_DEG
         if (matched) onFrameMs = now

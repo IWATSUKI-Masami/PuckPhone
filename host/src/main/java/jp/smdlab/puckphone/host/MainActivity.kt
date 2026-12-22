@@ -634,6 +634,7 @@ class MainActivity : ComponentActivity() {
                 if (following) startFollowing() else { fingerAlign.stop(); follower.stop(); fingertips.stop() }
                 log("follow puck: $following")
             })
+            addView(button("Assist") { log("追跡の補助：${follower.nextAssist().label}") })
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
             addView(button("Clear align") {

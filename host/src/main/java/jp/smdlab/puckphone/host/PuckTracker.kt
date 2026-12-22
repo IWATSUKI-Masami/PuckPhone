@@ -21,8 +21,21 @@ class PuckTracker(private val lens: CameraCalibration) {
     /**
      * The face in the camera (face axes as [PuckFilm]'s, metres), the face's width, how many markers it was
      * solved from, and how far their corners lie from where the pose puts them (px, root mean square).
+     * [otherToCamera]: the plane's other pose, tipped the other way, when the corners fit it about as well (few markers,
+     * or far away); null when the pose is certain. [onBack]: the film seen is the back's.
      */
-    class Found(val faceToCamera: Rigid, val faceWidthMm: Double, val markers: Int, val rmsPx: Double, val coverToCamera: Rigid? = null)
+    class Found(
+        val faceToCamera: Rigid,
+        val faceWidthMm: Double,
+        val markers: Int,
+        val rmsPx: Double,
+        val coverToCamera: Rigid? = null,
+        val otherToCamera: Rigid? = null,
+        val onBack: Boolean = false,
+    )
+
+    /** A film's pose, its error, from how many markers, and the plane's other pose when it fits about as well. */
+    private class Posed(val pose: Rigid, val rmsPx: Double, val markers: Int, val other: Rigid?)
 
     /** The ids of every marker in the last frame, the film's or not (to tell "nothing seen" from "other markers"). */
     @Volatile var lastIds: List<Int> = emptyList()
@@ -55,20 +68,20 @@ class PuckTracker(private val lens: CameraCalibration) {
             val face = posed(all, once, corners) { id -> if (PuckFilm.tilingOf(id) === tiling) PuckFilm.corners(id) else null }
                 ?: return null
             // A folio case's cover, when its film is in view too
-            val cover = posed(all, once, corners, PuckFilm::coverCorners)?.takeIf { it.third >= MIN_COVER_MARKERS }
-            return Found(face.first, tiling.faceWidthMm, face.third, face.second, cover?.first)
+            val cover = posed(all, once, corners, PuckFilm::coverCorners)?.takeIf { it.markers >= MIN_COVER_MARKERS }
+            return Found(face.pose, tiling.faceWidthMm, face.markers, face.rmsPx, cover?.pose, face.other, tiling === PuckFilm.BACK)
         } finally {
             (corners + ids).forEach { it.release() }
         }
     }
 
     /**
-     * A film's pose from the markers [onFilm] places (null: not on it), seen once each: the pose, its error (px) and
-     * how many markers; null with too few or too far off.
+     * A film's pose from the markers [onFilm] places (null: not on it), seen once each; null with too few markers or
+     * too far off.
      */
     private fun posed(
         all: List<Int>, once: Set<Int>, corners: List<Mat>, onFilm: (Int) -> List<Pair<Double, Double>>?,
-    ): Triple<Rigid, Double, Int>? {
+    ): Posed? {
         val onFace = ArrayList<Point3>()
         val seen = ArrayList<Point>()
         var markers = 0
@@ -81,34 +94,46 @@ class PuckTracker(private val lens: CameraCalibration) {
             for (k in 0 until CORNERS) c.get(0, k).let { seen += Point(it[0], it[1]) }
         }
         if (markers < MIN_MARKERS) return null
-        val (pose, rms) = solve(onFace, seen) ?: return null
-        return if (rms > MAX_RMS_PX) null else Triple(pose, rms, markers)
+        val poses = solve(onFace, seen)
+        val (pose, rms) = poses.firstOrNull() ?: return null
+        if (rms > MAX_RMS_PX) return null
+        val other = poses.getOrNull(1)?.takeIf { (_, otherRms) -> otherRms <= MAX_RMS_PX && otherRms <= rms * AS_GOOD + AS_GOOD_PX }
+            ?.first?.takeIf { it.differenceTo(pose)[1] > MIN_APART_DEG }
+        return Posed(pose, rms, markers, other)
     }
 
     fun close() {
         listOf(image, cameraMatrix, distortion).forEach { it.release() }
     }
 
-    /** The face's pose by the corners (the better of the plane's two poses, IPPE, refined), and its error in px. */
-    private fun solve(onFace: List<Point3>, seen: List<Point>): Pair<Rigid, Double>? {
+    /** The face's poses by the corners (the plane's two, IPPE, each refined) and their errors in px, the better first. */
+    private fun solve(onFace: List<Point3>, seen: List<Point>): List<Pair<Rigid, Double>> {
         val objects = MatOfPoint3f(*onFace.toTypedArray())
         val images = MatOfPoint2f(*seen.toTypedArray())
         val rvecs = ArrayList<Mat>()
         val tvecs = ArrayList<Mat>()
         val errors = Mat()
         val noGuess = Mat()
-        val rotation = Mat()
-        val projected = MatOfPoint2f()
         try {
             val found = Calib3d.solvePnPGeneric(objects, images, cameraMatrix, distortion, rvecs, tvecs, false,
                 Calib3d.SOLVEPNP_IPPE, noGuess, noGuess, errors)
-            if (found < 1) return null
-            Calib3d.solvePnPRefineLM(objects, images, cameraMatrix, distortion, rvecs[0], tvecs[0])
-            Calib3d.Rodrigues(rvecs[0], rotation)
+            return (0 until found).mapNotNull { refined(objects, images, seen, rvecs[it], tvecs[it]) }.sortedBy { it.second }
+        } finally {
+            (rvecs + tvecs + listOf(objects, images, errors, noGuess)).forEach { it.release() }
+        }
+    }
+
+    /** One pose refined, in metres, and its error in px; null when it is no pose before the camera. */
+    private fun refined(objects: MatOfPoint3f, images: MatOfPoint2f, seen: List<Point>, rvec: Mat, tvec: Mat): Pair<Rigid, Double>? {
+        val rotation = Mat()
+        val projected = MatOfPoint2f()
+        try {
+            Calib3d.solvePnPRefineLM(objects, images, cameraMatrix, distortion, rvec, tvec)
+            Calib3d.Rodrigues(rvec, rotation)
             val r = DoubleArray(9) { rotation.get(it / 3, it % 3)[0] }
-            val t = DoubleArray(3) { tvecs[0].get(it, 0)[0] / MM_PER_M }
+            val t = DoubleArray(3) { tvec.get(it, 0)[0] / MM_PER_M }
             if ((r + t).any { !it.isFinite() } || t[2] <= 0) return null
-            Calib3d.projectPoints(objects, rvecs[0], tvecs[0], cameraMatrix, distortion, projected)
+            Calib3d.projectPoints(objects, rvec, tvec, cameraMatrix, distortion, projected)
             val back = projected.toArray()
             val rms = kotlin.math.sqrt(seen.indices.sumOf { i ->
                 val dx = back[i].x - seen[i].x
@@ -117,7 +142,8 @@ class PuckTracker(private val lens: CameraCalibration) {
             } / seen.size)
             return Rigid(r, t) to rms
         } finally {
-            (rvecs + tvecs + listOf(objects, images, errors, noGuess, rotation, projected)).forEach { it.release() }
+            rotation.release()
+            projected.release()
         }
     }
 
@@ -129,6 +155,11 @@ class PuckTracker(private val lens: CameraCalibration) {
         const val MIN_COVER_MARKERS = 3
         /** Corners further than this from the pose's: a misreading, not the puck. */
         const val MAX_RMS_PX = 3.0
+        /** The plane's other pose is about as good up to this many times the error, and this much more (px). */
+        const val AS_GOOD = 2.0
+        const val AS_GOOD_PX = 0.2
+        /** Closer than this, the two poses are one. */
+        const val MIN_APART_DEG = 5.0
         const val MM_PER_M = 1000.0
     }
 }
