@@ -424,7 +424,9 @@ class MainActivity : ComponentActivity() {
     private fun onAppRequest(request: HostRequest) {
         when (request) {
             HostRequest.PopOut -> popOut()
-            is HostRequest.ShowModel -> stage?.show(request.key, request.glb, request.where, request.sizeM)
+            is HostRequest.ShowModel -> stage?.show(request.key, request.glb, request.where,
+                // Dragged off the puck, the space screen is still its small self, near the hand
+                SpaceHome.modelSizeM(request.sizeM, isNearHand = request.where == P.WHERE_SPACE && (spaceOnPuck || spaceScale < 1f)))
                 ?: log("model: no session yet")
             HostRequest.HideModel -> {
                 stage?.hide()

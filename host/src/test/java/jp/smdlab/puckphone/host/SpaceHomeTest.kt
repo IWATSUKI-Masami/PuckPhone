@@ -64,4 +64,11 @@ class SpaceHomeTest {
         assertNull(SpaceHome.inFrontOf(0f, 0f, 0f, 0f, 0f, 0f))
         assertNull(SpaceHome.inFrontOf(0f, 0f, 0f, Float.NaN, 0f, -1f))
     }
+
+    @Test
+    fun `over the puck a large model is made small, a small one and one away from it are as asked`() {
+        assertEquals(SpaceHome.ON_PUCK_MODEL_M, SpaceHome.modelSizeM(0.5f, isNearHand = true), 0f)
+        assertEquals(0.1f, SpaceHome.modelSizeM(0.1f, isNearHand = true), 0f)
+        assertEquals(0.5f, SpaceHome.modelSizeM(0.5f, isNearHand = false), 0f)
+    }
 }

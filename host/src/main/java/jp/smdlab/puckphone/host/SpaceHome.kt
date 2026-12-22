@@ -41,7 +41,15 @@ object SpaceHome {
         return Place(px, py + ABOVE_PUCK_M + heightM / 2, pz, turn).takeIf { it.isFinite }
     }
 
+    /**
+     * How large (its largest side) a model asked for at [askedM] stands where the space screen is: over the puck, or
+     * dragged from there, it is made small as the screen is there, or it would fill the view.
+     */
+    fun modelSizeM(askedM: Float, isNearHand: Boolean): Float = if (isNearHand) minOf(askedM, ON_PUCK_MODEL_M) else askedM
+
     const val DISTANCE_M = 0.9f
+    /** Over the puck, a model is no larger than this. */
+    const val ON_PUCK_MODEL_M = 0.18f
     /** Over the puck, the screen is this wide: near the hand, a little wider than a tablet. */
     const val ON_PUCK_WIDTH_M = 0.28f
     /** From the puck screen's centre to the space screen's bottom edge, up. */
