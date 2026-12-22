@@ -89,6 +89,8 @@ class PhoneScreenView(
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         logPointer("touch", event)
+        val isLift = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (isLift && !isPadFinger(event)) presses.handLifted(SystemClock.uptimeMillis())
         if (guiding) return guideFelt(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             endSwipe() // a click during a swipe's last scrolls: the swipe's finger lifts first
@@ -110,11 +112,10 @@ class PhoneScreenView(
             pointerDown = true
         }
         if (!pointerDown) return true
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) pointerDown = false
+        if (isLift) pointerDown = false
         val forwarded = asFinger(event)
         logPress("click", event.actionMasked, forwarded.x, forwarded.y)
-        val lifting = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
-        showFinger(forwarded.x, forwarded.y, pressed = !lifting)
+        showFinger(forwarded.x, forwarded.y, pressed = !isLift)
         appLink.sendTouch(forwarded)
         forwarded.recycle()
         return true
@@ -380,6 +381,7 @@ class PhoneScreenView(
         cancelSlide()
         endSwipe()
         pointerDown = false
+        presses.handLifted(SystemClock.uptimeMillis())
         offsetX = 0f
         offsetY = 0f
         pressAt = null

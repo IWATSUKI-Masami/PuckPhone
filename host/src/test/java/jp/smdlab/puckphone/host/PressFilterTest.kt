@@ -59,4 +59,47 @@ class PressFilterTest {
         assertEquals(true, filter.accept(By.FINGERTIP, 2000, 300f, 800f, padReaches = false))
         assertEquals(true, filter.accept(By.FINGERTIP, 1000 + PressFilter.PAD_TRUSTED_MS, 100f, 800f, padReaches = true))
     }
+
+    @Test
+    fun `a finger resting on a key after the system's touch does not type it again`() {
+        // From the log of 2026-12-22 12:34:14: one press of "h" came in twice
+        assertEquals(true, filter.accept(By.HAND, 14_064, 350f, 877f))
+        assertEquals(false, filter.accept(By.FINGERTIP, 15_241, 329f, 835f))
+    }
+
+    @Test
+    fun `the fingertip seen just after the system's touch has lifted is still the same press`() {
+        filter.accept(By.HAND, 1000, 350f, 877f)
+        filter.handLifted(2000)
+        assertEquals(false, filter.accept(By.FINGERTIP, 2000 + PressFilter.LATE_FINGERTIP_MS - 1, 350f, 877f))
+    }
+
+    @Test
+    fun `a new press after the system's touch has lifted counts`() {
+        filter.accept(By.HAND, 1000, 350f, 877f)
+        filter.handLifted(2000)
+        assertEquals(true, filter.accept(By.FINGERTIP, 2000 + PressFilter.LATE_FINGERTIP_MS, 350f, 877f))
+    }
+
+    @Test
+    fun `only one press of the fingertip belongs to a system's touch that never lifts`() {
+        filter.accept(By.HAND, 1000, 350f, 877f)
+        assertEquals(false, filter.accept(By.FINGERTIP, 1300, 350f, 877f))
+        assertEquals(true, filter.accept(By.FINGERTIP, 2300, 350f, 877f))
+    }
+
+    @Test
+    fun `another key or a slide during the system's touch counts`() {
+        filter.accept(By.HAND, 1000, 350f, 877f)
+        assertEquals(true, filter.accept(By.FINGERTIP, 2000, 150f, 877f))
+        filter.accept(By.HAND, 5000, 350f, 877f)
+        assertEquals(true, filter.accept(By.FINGERTIP, 6000, 350f, 877f, isSlide = true))
+    }
+
+    @Test
+    fun `back on the first key after another one is a new press`() {
+        filter.accept(By.HAND, 1000, 350f, 877f)
+        filter.accept(By.FINGERTIP, 3000, 150f, 877f)
+        assertEquals(true, filter.accept(By.FINGERTIP, 5000, 350f, 877f))
+    }
 }
