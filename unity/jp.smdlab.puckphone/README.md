@@ -1,79 +1,80 @@
 # PuckPhone SDK for Unity
 
-XREAL AURA のパックの上に画面を出すアプリ（PuckPhone の対応アプリ）を、Unity で作るためのパッケージです。
-Unity のカメラの絵を、PuckPhone（ホスト）がパックの表面・空間・手帳型ケースのフタに表示し、タッチと傾きを届けます。
-XR 用のパッケージは要りません（XR はホストが受け持ちます）。
+**English** | [日本語](README.ja.md)
 
-- 確認済み：Unity 6000.6.11f1、URP、IL2CPP / ARM64、Vulkan
-- AURA 実機で確かめたのは、パック・空間・フタの画面、タッチ、傾き、フタの角度、`PopOut`、空間への 3D モデルの表示です。`Hover` と、パックの上に置く 3D モデルは実機では未確認です。
-- 必要なもの：Android Build Support、AURA に入れた PuckPhone（`host`）
-- Kotlin 版の SDK もあり、機能と呼び名をそろえています。
+A package for making apps in Unity whose screen appears on the XREAL AURA's compute puck (PuckPhone apps).
+PuckPhone (the host) shows what your Unity cameras draw on the puck, in space and on a folio case's cover, and delivers touch and tilt.
+You need no XR package; the host takes care of XR.
 
-## 始め方
+- Checked with: Unity 6000.6.11f1, URP, IL2CPP / ARM64, Vulkan
+- Checked on a real AURA: the puck, space and cover screens, touch, tilt, the cover's angle, `PopOut`, and 3D models in space.
+  `Hover` and 3D models placed on the puck have not been checked on the device.
+- You need: Android Build Support, and PuckPhone (`host`) installed on the AURA
+- There is also a Kotlin SDK, with matching features and names.
 
-1. **Window > Package Manager > ＋ > Install package from git URL** に
-   `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` を入れる
-   （配布ファイル `jp.smdlab.puckphone-<版>.tgz` があれば **Install package from tarball** でもよい）。
-2. **File > Build Profiles** で Android に切り替える。
-3. **Edit > Project Settings > PuckPhone** で「Fix All」を押す。アプリの名前と画面の大きさもここで決める。
-4. 自分のシーンを Build Profiles の Scene List に入れてビルドする。
-5. APK を AURA に入れ、PuckPhone の「Next app」で切り替える。
+## Getting started
 
-マニフェストへの登録は、ビルドのときに自動で行われます。
+1. In **Window > Package Manager > + > Install package from git URL**, enter
+   `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone`
+   (or use **Install package from tarball** if you have `jp.smdlab.puckphone-<version>.tgz`).
+2. Switch to Android in **File > Build Profiles**.
+3. Press "Fix All" in **Edit > Project Settings > PuckPhone**. The app's name and the screen sizes are set here too.
+4. Add your scene to the Scene List in Build Profiles and build.
+5. Install the APK on the AURA and switch to it with PuckPhone's "Next app".
 
-**サンプル**：Package Manager の **Samples** から「Ball Tray」を入れると、主な機能の例を見られます（URP と Input System が必要）。
-`BallTray` シーンを Scene List の先頭に入れてビルドしてください。フタの画面も試すなら、設定の Cover Screen を
-600 x 1300 にします。`PutModel` / `MoveModel` と `Hover` はサンプルでは使っていません。
+The manifest entry is added automatically when you build.
 
-## 画面
+**Sample**: import "Ball Tray" from **Samples** in the Package Manager to see the main features (needs URP and the Input System).
+Put the `BallTray` scene first in the Scene List and build. To try the cover's screen too, set Cover Screen to 600 x 1300.
+The sample does not use `PutModel` / `MoveModel` or `Hover`.
 
-カメラ（または Canvas）の **Target Display** で、出す場所を選びます。
+## Screens
 
-| Target Display | 場所 | 大きさ |
+Choose where a camera (or Canvas) is shown with its **Target Display**.
+
+| Target Display | Where | Size |
 |---|---|---|
-| Display 1 | パックの画面 | 幅 540 px の縦長（ホストが決める） |
-| Display 2 | 空間の大きな画面 | 設定の Space Screen。0 なら出ない |
-| Display 3 | 手帳型ケースのフタ | 設定の Cover Screen（例 600 x 1300）。0 なら出ない |
+| Display 1 | The puck's screen | Portrait, 540 px wide (decided by the host) |
+| Display 2 | The large screen in space | Space Screen in the settings. Not shown if 0 |
+| Display 3 | The folio case's cover | Cover Screen in the settings (for example 600 x 1300). Not shown if 0 |
 
-出ていない画面のカメラは、`IsSpaceShown` / `IsCoverShown` を見て止めておくと無駄がありません。
+To save work, stop the cameras of screens that are not shown, using `IsSpaceShown` / `IsCoverShown`.
 
-## スクリプトから使う
+## From scripts
 
 ```csharp
 using PuckPhone;
 
 void Update()
 {
-    // パックを傾けた向きに物が転がる（カメラが +z を向いている場合）
+    // Things roll the way the puck is tilted (when the camera looks along +z)
     if (PuckPhoneApp.Gravity != Vector3.zero) Physics.gravity = PuckPhoneApp.Gravity;
 }
 ```
 
-| 名前 | 内容 |
+| Name | What it is |
 |---|---|
-| `Gravity` | パックの画面から見た重力（m/s²）。x は右、y は画面の上、z は画面の奥が正 |
-| `IsSpaceShown` / `IsCoverShown` | 空間・フタの画面が出ているか |
-| `CoverOpeningDeg` | フタの開き角度（180 = 平ら、0 = 閉じた状態）。届くまでは `null` |
-| `Hover` | 触れずにかざした指の位置。設定の Pointer を App にしたときだけ届く |
-| `PopOut()` | 空間の画面をパックから飛び出させる |
-| `ShowModel()` / `HideModel()` | 3D モデル（glb、200,000 バイトまで、0.01〜3 m）をパックの上か空間に出す／すべて消す |
-| `PutModel()` / `MoveModel()` | 3D モデルを画面上の位置に置く／動かす。同時に 8 個、名前は 1〜64 文字、位置は ±8192 px まで |
+| `Gravity` | Gravity as seen from the puck's screen (m/s²). x is positive to the right, y up the screen, z into the screen |
+| `IsSpaceShown` / `IsCoverShown` | Whether the screen in space / on the cover is shown |
+| `CoverOpeningDeg` | The cover's opening angle (180 = flat, 0 = closed). `null` until it arrives |
+| `Hover` | The position of a finger held over the pad without touching. Arrives only when Pointer is set to App |
+| `PopOut()` | Makes the screen in space pop out of the puck |
+| `ShowModel()` / `HideModel()` | Shows a 3D model (glb, up to 200,000 bytes, 0.01–3 m) on the puck or in space / removes them all |
+| `PutModel()` / `MoveModel()` | Puts a 3D model at a position on the screen / moves it. Up to 8 at once, names of 1–64 characters, positions within ±8192 px |
 
-タッチはふつうのタッチスクリーンとして届くので、Input System や uGUI のボタンがそのまま使えます。
-Editor や、アプリを単独で開いたときは、値は届かず、呼び出しは何もしません。
+Touch arrives as an ordinary touchscreen, so the Input System and uGUI buttons work as they are.
+In the Editor, or when the app is opened on its own, no values arrive and the calls do nothing.
 
-`ShowModel` の `glb` は、`.glb` ファイルを `名前.glb.bytes` に変えて `TextAsset` として入れると `bytes` で渡せます。
+For `ShowModel`'s `glb`, rename the `.glb` file to `name.glb.bytes`, import it as a `TextAsset` and pass its `bytes`.
 
-## 注意
+## Please note
 
-- **Resolution Scaling は Disabled（既定）のままにし、`Screen.SetResolution` も使わないでください。** `PutModel` と `Hover` の
-  位置がずれます。
-- **眠っている Rigidbody は、重力の向きが変わっても動き出しません。** 傾きで転がす物は `sleepThreshold = 0` にしてください。
-- フタのカメラには、ほかの画面の Canvas が写らないようにしてください（離れた場所に置くか、レイヤーを分ける）。
-- 透過型のグラスなので、黒や暗い色は透けて見えます。明るい背景を使ってください。
-- Unity は `Activity` のないサービスとして動きます。ソフトキーボード、権限の確認、`Activity` を前提にしたプラグイン
-  （広告、ログインなど）は使えません。権限は、アプリを単独で開いたときに取っておきます。
-- 別のアプリに切り替えると、Unity のプロセスごと終わります。残したいデータはこまめに保存してください。
-  戻ると最初から起動し直します（約 3 秒）。
-- Android XR などの XR プラグインは、このアプリでは有効にしないでください。
-- 登録されるサービスは、AURA に入っているほかのアプリからも接続できます。
+- **Leave Resolution Scaling Disabled (the default) and do not use `Screen.SetResolution`.** Otherwise the positions of `PutModel` and `Hover` are off.
+- **A sleeping Rigidbody does not wake up when gravity changes direction.** Set `sleepThreshold = 0` on things that roll by tilting.
+- Keep the other screens' Canvases out of the cover camera's view (place them apart, or use layers).
+- The glasses are see-through, so black and dark colours look transparent. Use a bright background.
+- Unity runs as a service without an `Activity`. The soft keyboard, permission requests and plugins that expect an `Activity` (ads, sign-in and
+  so on) cannot be used. Get permissions when the app is opened on its own.
+- Switching to another app ends the whole Unity process. Save the data you want to keep often. Coming back starts it from the beginning (about 3 seconds).
+- Do not enable XR plug-ins such as Android XR in this app.
+- Other apps installed on the AURA can also connect to the registered service.

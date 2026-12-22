@@ -1,21 +1,23 @@
-# PuckPhone SDK（Kotlin / Android）
+# PuckPhone SDK (Kotlin / Android)
 
-XREAL AURA のパックの上に画面を出すアプリ（PuckPhone の対応アプリ）を作るためのライブラリです。
-ふつうの Android の `View` を返すだけで、PuckPhone（ホスト）がパックの表面と空間に表示し、タッチと傾きを届けます。
-XR の知識も、XR 用のライブラリも要りません。
+**English** | [日本語](README.ja.md)
 
-- 必要なもの：JDK 17 以降、Android SDK（platform 36）、minSdk 34、compileSdk 36 以上、Kotlin、AURA に入れた PuckPhone（`host`）
-- 最小のサンプル：[`../sample`](../sample)（水準器）。全機能の例：[`../demoapp`](../demoapp)
+A library for making apps whose screen appears on the XREAL AURA's compute puck (PuckPhone apps).
+Return an ordinary Android `View`, and PuckPhone (the host) shows it on the puck and in space and delivers touch and tilt.
+You need neither knowledge of XR nor any XR library.
 
-## 1. ライブラリを入れる
+- You need: JDK 17 or later, the Android SDK (platform 36), minSdk 34, compileSdk 36 or later, Kotlin, and PuckPhone (`host`) installed on the AURA
+- Smallest sample: [`../sample`](../sample) (a spirit level). Everything in use: [`../demoapp`](../demoapp)
 
-同じ PC で使うなら、このリポジトリで一度だけ発行します。
+## 1. Add the library
+
+To use it on the same PC, publish it once from this repository.
 
 ```bash
 ./gradlew :sdk:publishToMavenLocal
 ```
 
-使う側のプロジェクト：
+In the project that uses it:
 
 ```kotlin
 // settings.gradle.kts
@@ -26,98 +28,104 @@ dependencyResolutionManagement {
 dependencies { implementation("jp.smdlab.puckphone:sdk:0.1.0") }
 ```
 
-ファイルで渡すなら、`./gradlew :sdk:assembleRelease` でできる `sdk/build/outputs/aar/sdk-release.aar` を
-`app/libs/` に置き、`implementation(files("libs/sdk-release.aar"))` と書きます。
+To pass it as a file, run `./gradlew :sdk:assembleRelease`, put `sdk/build/outputs/aar/sdk-release.aar` in `app/libs/`, and write
+`implementation(files("libs/sdk-release.aar"))`.
 
-## 2. アプリを書く
+## 2. Write the app
 
 ```kotlin
+import android.content.Context
+import android.view.View
+import android.widget.Button
+import jp.smdlab.puckphone.sdk.PuckPhoneApp
+import jp.smdlab.puckphone.sdk.PuckPhoneAppService
+
 class HelloApp : PuckPhoneApp {
     override fun createScreen(context: Context): View =
         Button(context).apply {
-            text = "押して"
-            setOnClickListener { text = "押された！" }
+            text = "Press me"
+            setOnClickListener { text = "Pressed!" }
         }
 }
 
 class HelloAppService : PuckPhoneAppService() {
-    override val app = HelloApp()   // Context が要るなら by lazy { HelloApp(this) }
+    override val app = HelloApp()   // if it needs a Context: by lazy { HelloApp(this) }
 }
 ```
 
-## 3. マニフェストに登録する
+## 3. Register it in the manifest
 
 ```xml
 <service
     android:name=".HelloAppService"
     android:exported="true"
-    android:label="こんにちは">
+    android:label="Hello">
     <intent-filter>
         <action android:name="jp.smdlab.puckphone.PHONE_APP" />
     </intent-filter>
 </service>
 ```
 
-`label` がホストに出る名前です。APK を AURA に入れて PuckPhone を起動し、「Next app」で切り替えます。
+`label` is the name shown by the host. Install the APK on the AURA, start PuckPhone, and switch to it with "Next app".
 
-## できること
+## What you can do
 
-| したいこと | 書き方 |
+| To do this | Write this |
 |---|---|
-| パックの画面（幅 540 px の縦長） | `createScreen` で `View` を返す |
-| タッチ（パックの画面だけ） | ふつうの `View` のタッチ処理。`onTouchEvent`、`setOnClickListener` など |
-| 傾き | 画面の `View`（中に入れた子の `View` でもよい）に `GravityListener` を実装する |
-| 空間の大きな画面 | `createSpaceScreen` で `View` を返し、メタデータ `SPACE_SCREEN` に大きさを書く |
-| 空間の画面をパックから飛び出させる | `PuckHost.popOut()` |
-| 3D モデル（glb、200,000 バイトまで） | `PuckHost.showModel()`、画面上の位置を決めるなら `putModel()` / `moveModel()` |
-| 手帳型ケースのフタの画面 | `createCoverScreen` とメタデータ `COVER_SCREEN`。開き角度は `onFold` |
-| 終了時の片付け | `close()` |
+| The puck's screen (portrait, 540 px wide) | Return a `View` from `createScreen` |
+| Touch (the puck's screen only) | Ordinary `View` touch handling: `onTouchEvent`, `setOnClickListener` and so on |
+| Tilt | Implement `GravityListener` on the screen's `View` (or a child `View` inside it) |
+| A large screen in space | Return a `View` from `createSpaceScreen` and write its size in the meta-data `SPACE_SCREEN` |
+| Make the screen in space pop out of the puck | `PuckHost.popOut()` |
+| 3D models (glb, up to 200,000 bytes) | `PuckHost.showModel()`, or `putModel()` / `moveModel()` to choose the position on the screen |
+| The folio cover's screen | `createCoverScreen` and the meta-data `COVER_SCREEN`; the opening angle comes to `onFold` |
+| Clean up at the end | `close()` |
 
-`PuckHost` は `onHost` で受け取ります。パックの画面が消えると `null` が渡るので、持ち続けないでください。
-`createScreen` の中ではまだ届いていません（画面を出したあとに届きます）。
+You receive `PuckHost` in `onHost`. When the puck's screen goes away it is called with `null`, so do not hold on to it.
+It has not arrived yet inside `createScreen`; it comes after the screen is shown.
 
-3D モデルの制限（超えるとホストのログに出るだけで、表示されません）：`showModel` の大きさは 0.01〜3 m。
-`putModel` / `moveModel` は同時に 8 個まで、名前は 1〜64 文字、位置は ±8192 px まで。
+Limits for 3D models (beyond them the model is not shown, and only the host's log says so): the size in `showModel` is 0.01–3 m.
+`putModel` / `moveModel` take up to 8 models at once, names of 1–64 characters and positions within ±8192 px.
 
-サービスに書けるメタデータ（名前の前に `jp.smdlab.puckphone.` を付ける）：
+Meta-data for the service (put `jp.smdlab.puckphone.` before the name):
 
-| 名前 | 値 | 意味 |
+| Name | Value | Meaning |
 |---|---|---|
-| `SPACE_SCREEN` | `1280x720` など | 空間の画面の大きさ（px）。なければ空間の画面は出ない |
-| `COVER_SCREEN` | `600x1300` など | フタの画面の大きさ（px）。なければ出ない |
-| `POINTER` | `none` / `hover` | 指の位置の輪を出さない／アプリが自分で出す（ホバーのイベントが届く）。なければホストが輪を出す |
+| `SPACE_SCREEN` | such as `1280x720` | Size of the screen in space (px). Without it there is none |
+| `COVER_SCREEN` | such as `600x1300` | Size of the cover's screen (px). Without it there is none |
+| `POINTER` | `none` / `hover` | Show no ring at the finger / the app shows the position itself (hover events arrive). Without it the host draws a ring |
 
-## 傾きの向き
+## Direction of tilt
 
-`onGravity(x, y, z)` は、パックの画面から見た重力（m/s²）です。x は右、y は**画面の下**、z は画面から手前が正です。
-机に平らに置くと `(0, 0, -9.81)`、立てて持つと `(0, 9.81, 0)` になります。
-Android の重力センサーとは符号が違うので、そのままゲームの重力として使えます。
+`onGravity(x, y, z)` is gravity as seen from the puck's screen (m/s²). x is positive to the right, y **down the screen**, and z out of the screen.
+Flat on a desk it is `(0, 0, -9.81)`; held upright, `(0, 9.81, 0)`.
+The signs differ from Android's gravity sensor, so you can use it directly as a game's gravity.
 
-## AURA なしで試す
+## Try it without an AURA
 
-`PuckPhonePreviewActivity` を継承した画面を作り、ランチャーに出すと、ふつうの Android スマホ（Android 14 以上）で動きます。
-スマホの傾きがパックの傾きの代わりになります。
+Make an activity that extends `PuckPhonePreviewActivity` and put it in the launcher. It runs on an ordinary Android phone (Android 14 or later),
+and the phone's tilt stands in for the puck's.
 
 ```kotlin
 class PreviewActivity : PuckPhonePreviewActivity() {
-    override val apps = listOf(Entry("こんにちは") { HelloApp() })
+    override val apps = listOf(Entry("Hello") { HelloApp() })
 }
 ```
 
-マニフェストではこの画面に `android:screenOrientation="portrait"` を付けてください。横向きにすると傾きの向きがずれます。
-画面の大きさ（px）と、3D・空間への表示は再現しません。大きさは AURA で確かめてください。
+Give this activity `android:screenOrientation="portrait"` in the manifest; in landscape the tilt's direction is off.
+The screen's size in px, 3D models and showing things in space are not reproduced. Check sizes on the AURA.
 
-## 注意
+## Please note
 
-- 透過型のグラスなので、黒や暗い色は透けて見えます。明るい背景を使ってください。
-- 画面はサービスから作られ、`Activity` はありません。ダイアログ、権限の確認、ソフトキーボードは使えません。
-  権限は、別に用意した `Activity`（プレビュー画面など）で先に取っておきます。
-- Jetpack Compose の画面（`ComposeView`）は試していません。`Activity` がないので、そのままでは動かない見込みです。
-- 別のアプリに切り替えるとサービスは終わります。残したいデータは自分で保存してください。
-- 同じ画面が作り直されることがあります。`createScreen` などは毎回新しい `View` を返し、アプリの状態は `View` ではなく `PuckPhoneApp` に持たせてください。
-- サービスは `exported` なので、ほかのアプリからも接続できます。人に見せたくない情報を扱うアプリでは気をつけてください。
+- The glasses are see-through, so black and dark colours look transparent. Use a bright background.
+- Screens are made by a service and there is no `Activity`. Dialogs, permission requests and the soft keyboard cannot be used.
+  Get permissions beforehand in a separate `Activity`, such as the preview.
+- Jetpack Compose screens (`ComposeView`) have not been tried. Without an `Activity` they are not expected to work as they are.
+- The service ends when the user switches to another app. Save the data you want to keep.
+- The same screen may be made again. Return a new `View` from `createScreen` and the others each time, and keep the app's state in `PuckPhoneApp`, not in the `View`.
+- The service is `exported`, so other apps can connect to it too. Be careful with information that others should not see.
 
-## ライセンス
+## License
 
-SDK は [MIT](../LICENSE) なので、有料のアプリにも組み込めます。PuckPhone 本体（`host`）は[商用不可の別のライセンス](../host/NOTICE.md)ですが、
-対応アプリの開発・試験・展示に使うのは、営利のアプリでもかまいません。
+The SDK is [MIT](../LICENSE), so you can put it in paid apps. PuckPhone itself (`host`) has [a different, noncommercial license](../host/NOTICE.md),
+but you may use it to develop, test and demonstrate your apps, including commercial ones.
