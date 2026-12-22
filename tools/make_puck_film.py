@@ -25,8 +25,8 @@ TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Folio (a separate sheet, a trial of a book-style case): the cover's inside, 2 x 4 markers of 24 mm,
   ids 88..95. Opened beside the puck it is a second screen, and its pose against the puck's gives the
   opening angle. The cover's outside is the back film (ids 80..87), which faces out when closed.
-  Spread (a separate sheet): the puck's film (starry) beside a folio cover's inside (terrazzo), as they lie
-  when opened, and a spare for the puck. The system tells the two patterns apart; no ArUco.
+  Spread (a separate sheet): the puck's film (starry), a spare, and a folio cover's inside (terrazzo). The
+  system tells the two patterns apart; no ArUco. The mostly white one is on the right, where the black printed badly.
 Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
 Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
 Everything is vector, so it prints sharp at 100 %.
@@ -313,25 +313,25 @@ def page_folio() -> Page:
 def page_spread() -> Page:
     cover, puck = PATTERNS_BY_NAME["terrazzo"], PATTERNS_BY_NAME["starry"]
     page = Page()
-    page.text(12, 12, 11, "PuckPhone film - spread: the folio cover's inside (left) and the puck (right), as they lie when opened.")
+    page.text(12, 12, 11, "PuckPhone film - spread: the puck's face (starry) and the folio cover's inside (terrazzo).")
     page.text(12, 17, 8, "Whole-face patterns, tracked by the glasses' system. Cut on the dashed lines. No ArUco, no calibration.")
-    pieces = ((cover, 60, 133, "1. Cover, inside"), (puck, 58, 131, "2. Puck, trackpad face"), (puck, 58, 131, "3. Spare for the puck"))
-    x = 9.0
+    pieces = ((puck, 58, 131, "1. Puck, trackpad face"), (puck, 58, 131, "2. Spare for the puck"), (cover, 60, 133, "3. Cover, inside"))
+    x, gap = 12.0, 5.0
     for pattern, w, h, use in pieces:
         page.patterned(x, 28, w, h, pattern)
         page.rounded(x, 28, w, h, CORNER_RADIUS_MM)
         page.text(x + w / 2 - 4, 26.5, 6.5, "TOP ^", grey=0.45)
         page.text(x, 28 + h + 5, 8, use)
         page.text(x, 28 + h + 9, 6.5, f"{w:g} x {h:g} mm, {pattern.name}", grey=0.45)
-        x += w + 8
-    assert x - 8 <= A4[0] - 6, "the spread does not fit across the page"
+        x += w + gap
+    assert x - gap <= A4[0] - 12, "the spread does not fit across the page"
     page.scale_bar(12, 184)
     lines = [
-        "Puck: stick 2 on the trackpad face, TOP to the same end as the film it replaces.",
-        "Cover: stick 1 on a stiff card (about 1 mm, the size of the puck's back), TOP to the same end as the puck's.",
-        "Hinge the card to the puck's LEFT long edge with tape, 1 facing the puck's face when closed.",
+        "Puck: stick 1 on the trackpad face, TOP to the same end as the film it replaces.",
+        "Cover: stick 3 on a stiff card (about 1 mm, the size of the puck's back), TOP to the same end as the puck's.",
+        "Hinge the card to the puck's LEFT long edge with tape, 3 facing the puck's face when closed.",
         "Leave a gap at the hinge as wide as the puck is thick, so it closes flat.",
-        "Do not swap the two patterns: the starry one is the puck's.",
+        "Do not swap the two patterns: the starry one is the puck's. Keep the spare out of the glasses' view.",
     ]
     for i, s in enumerate(lines):
         page.text(12, 197 + 6 * i, 9, s)
