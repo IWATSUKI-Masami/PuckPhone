@@ -78,7 +78,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private val headHistory = PoseHistory()
     private val gyro = PuckGyro(activity, log)
     /** How the turn sensor lies on the front face and on the back; kept over stops. Used on the camera thread. */
-    private val frontAxes = GyroAxes()
+    private val frontAxes = GyroAxes(start = GyroAxes.AURA_FRONT)
     private val backAxes = GyroAxes()
     private var tookMsSum = 0.0
     private var timed = 0
@@ -257,7 +257,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         val cameraToHead = Rigid(c.cameraToHead.rotation, DoubleArray(3) { c.cameraToHead.translation[it] + n[it] })
         val axes = if (found.onBack) backAxes else frontAxes
         val sensor = taken?.let(gyro::at)
-        val certain = found.otherToCamera == null && sameMoment
+        val certain = sameMoment && found.otherToCamera == null && found.markers >= (if (found.onBack) CERTAIN_MARKERS_BACK else CERTAIN_MARKERS) && found.rmsPx <= CERTAIN_RMS_PX
         val cameraToWorld = headToWorld * cameraToHead
         if (sensor != null && taken != null && certain) axes.add(taken, cameraToWorld * found.faceToCamera, sensor)
         val gyroAt = sensor?.let { s -> axes.sensorToFace?.let { GyroAt(s, it) } }
@@ -320,6 +320,11 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         /** Gravity picks no pose while certain poses are further than this from it. */
         private const val UP_TRUSTED_DEG = 8.0
         private const val UP_SMOOTHING = 0.1
+        /** A frame good enough to check the sensor by: with fewer markers or more error its pose is off by degrees. */
+        private const val CERTAIN_MARKERS = 6
+        /** The back film's are larger, and only eight. */
+        private const val CERTAIN_MARKERS_BACK = 4
+        private const val CERTAIN_RMS_PX = 1.2
 
         /**
          * The puck screen's axes (x right, y up, z toward the viewer, from its centre) on the face's (x right,

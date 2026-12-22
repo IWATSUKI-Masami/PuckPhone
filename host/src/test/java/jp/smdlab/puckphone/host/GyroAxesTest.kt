@@ -12,7 +12,7 @@ import kotlin.random.Random
 class GyroAxesTest {
     private val step = 100_000_000L
     /** As on a phone: x right, y up, z out of the face, on the face's x right, y down, z in. */
-    private val asPhone = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0), DoubleArray(3))
+    private val asPhone = GyroAxes.AURA_FRONT
     /** The sensor's fixed axes (z up, any heading) in the world's (y up). */
     private val fixedToWorld = turn(40.0, 0.0, 1.0, 0.0) * turn(-90.0, 1.0, 0.0, 0.0)
 
@@ -69,7 +69,50 @@ class GyroAxesTest {
     fun `a sensor that stops agreeing is dropped`() {
         val found = waved(everyWay, asPhone)
         assertNotNull(found.sensorToFace)
-        for (i in 0 until 40) found.add((40 + i) * step, turn(12.0 * i, 0.0, 1.0, 0.0), Rigid.IDENTITY)
+        for (i in 0 until 40) found.add((40 + i) * step, turn(15.0 * i, 0.0, 1.0, 0.0), Rigid.IDENTITY)
+        assertNull(found.sensorToFace)
+    }
+
+    @Test
+    fun `a known start is used at once, and gives way when another way fits`() {
+        val wrong = GyroAxes.WAYS.first { it.differenceTo(asPhone)[1] > 80 }
+        val found = GyroAxes(start = wrong)
+        assertEquals(0.0, found.sensorToFace!!.differenceTo(wrong)[1], 0.01)
+        var face = Rigid.IDENTITY
+        for (i in 0 until 30) {
+            val (x, y, z) = everyWay[i % 3]
+            face = face * turn(15.0, x, y, z)
+            found.add(i * step, face, sensorOf(face, asPhone))
+        }
+        assertEquals(0.0, found.sensorToFace!!.differenceTo(asPhone)[1], 0.01)
+    }
+
+    @Test
+    fun `a few bad sightings do not undo what was found`() {
+        val found = waved(everyWay, asPhone)
+        assertNotNull(found.sensorToFace)
+        var face = turn(20.0, 1.0, 0.0, 0.0)
+        var i = 40
+        // Bad ones until the turns no longer fit well enough to be found by, but not as badly as to be lost
+        while (found.unexplained!! <= GyroAxes.MAX_UNEXPLAINED) {
+            face = face * turn(15.0, 0.0, 1.0, 0.0)
+            found.add(i++ * step, face * turn(if (i % 2 == 0) 14.0 else -14.0, 1.0, 0.0, 0.0), sensorOf(face, asPhone))
+        }
+        assertTrue(found.unexplained!! < GyroAxes.LOST_UNEXPLAINED)
+        assertEquals(0.0, found.sensorToFace!!.differenceTo(asPhone)[1], 0.01)
+    }
+
+    @Test
+    fun `a known start is dropped when the sensor never turns`() {
+        val found = GyroAxes(start = asPhone)
+        for (i in 0 until 10) found.add(i * step, turn(15.0 * i, 0.0, 1.0, 0.0), Rigid.IDENTITY)
+        assertNull(found.sensorToFace)
+    }
+
+    @Test
+    fun `a wrong start is dropped by turns about one axis, though they do not tell the right way`() {
+        val found = GyroAxes(start = GyroAxes.WAYS.first { it.apply(doubleArrayOf(1.0, 0.0, 0.0))[1] > 0.9 })
+        for (i in 0 until 10) turn(15.0 * i, 1.0, 0.0, 0.0).let { found.add(i * step, it, sensorOf(it, asPhone)) }
         assertNull(found.sensorToFace)
     }
 

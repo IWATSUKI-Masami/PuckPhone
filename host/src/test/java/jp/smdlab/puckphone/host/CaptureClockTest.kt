@@ -8,12 +8,16 @@ class CaptureClockTest {
     private val ms = 1_000_000L
 
     @Test
-    fun `a realtime stamp is kept as it is`() =
-        assertEquals(9_950 * ms, CaptureClock.taken(9_950 * ms, true, 10_000 * ms, 4_000 * ms))
+    fun `a frame shows what was a little after its realtime stamp`() =
+        assertEquals(9_885 * ms, CaptureClock.taken(9_850 * ms, true, 10_000 * ms, 4_000 * ms))
 
     @Test
     fun `a monotonic stamp is moved by the time slept`() =
-        assertEquals(9_950 * ms, CaptureClock.taken(3_950 * ms, false, 10_000 * ms, 4_000 * ms))
+        assertEquals(9_885 * ms, CaptureClock.taken(3_850 * ms, false, 10_000 * ms, 4_000 * ms))
+
+    @Test
+    fun `a frame never shows what is still to come`() =
+        assertEquals(10_000 * ms, CaptureClock.taken(9_990 * ms, true, 10_000 * ms, 4_000 * ms))
 
     @Test
     fun `a stamp on another clock is refused`() {

@@ -5,12 +5,12 @@ import kotlin.math.acos
 /**
  * How the turn sensor's axes lie on a face of the puck, found by comparing its turns with the camera's: of the 24 ways
  * to lay one set of axes along another, the one by which both saw the same turns. Until one stands out, [sensorToFace]
- * is null and the sensor is not to be used; so a sensor that does not turn with the puck (one in the glasses, say) is
- * never used. It keeps checking, so a wrong start mends itself. On one thread only.
+ * is [start] (null: the sensor is not to be used). It keeps checking: another way that stands out takes over, and
+ * when the one in use no longer explains the turns (a sensor that does not turn with the puck) it is null. On one thread only.
  *
  * With R the face in the world and G the sensor in its own fixed axes, R0⁻¹ R1 = S (G0⁻¹ G1) S⁻¹.
  */
-class GyroAxes {
+class GyroAxes(start: Rigid? = null) {
     private var from: Sighting? = null
     /** For each way: the angles left between the camera's turns and the sensor's, summed (°), older ones fading. */
     private var left = DoubleArray(WAYS.size)
@@ -20,8 +20,9 @@ class GyroAxes {
     private class Sighting(val timeNanos: Long, val face: Rigid, val sensor: Rigid)
 
     /** The sensor's axes in the face's (a turn only), once found. */
-    var sensorToFace: Rigid? = null
-        private set
+    val sensorToFace: Rigid?
+        get() = inUse?.let { WAYS[it] }
+    private var inUse: Int? = start?.let { s -> WAYS.indices.minBy { WAYS[it].differenceTo(s)[1] } }
 
     /** The part of the puck's turning the sensor leaves unexplained, by the best way (0: none); null before any turn. */
     val unexplained: Double?
@@ -53,16 +54,24 @@ class GyroAxes {
         val second = left.indices.filter { it != best }.minOf { left[it] }
         // Turns about one axis alone fit several ways as well: wait for others
         val found = turns >= MIN_TURNS && left[best] < MAX_UNEXPLAINED * turned && second - left[best] > MIN_LEAD * turned
-        sensorToFace = if (found) WAYS[best] else null
+        val used = inUse
+        if (found) inUse = best
+        // A few bad sightings do not undo what was found; turns that nothing explains do
+        else if (used != null && turns >= MIN_TURNS && left[used] > LOST_UNEXPLAINED * turned) inUse = null
     }
 
     companion object {
-        const val MIN_TURN_DEG = 8.0
+        /** Large against the camera's own error of a degree or two. */
+        const val MIN_TURN_DEG = 12.0
         /** Further apart than this, the sensor's own drift could count. */
         const val MAX_APART_NANOS = 2_000_000_000L
         const val MIN_TURNS = 6
         const val MAX_UNEXPLAINED = 0.3
+        const val LOST_UNEXPLAINED = 0.6
         const val MIN_LEAD = 0.2
+
+        /** On AURA's puck, front film (measured 2026-12-22, within a degree): as a phone's, x right, y up, z out of the face. */
+        val AURA_FRONT = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0), DoubleArray(3))
         private const val FADE = 0.95
 
         /** The 24 turns that lay axes along axes. */
