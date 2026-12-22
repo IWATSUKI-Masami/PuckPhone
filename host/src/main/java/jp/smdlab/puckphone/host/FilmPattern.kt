@@ -1,5 +1,8 @@
 package jp.smdlab.puckphone.host
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+
 /**
  * The films with a pattern over the whole face (tools/film_patterns.py), which the system itself tracks as images.
  * Each image shows a frame of 60 x 133 mm; every size of film shows the middle of it, so one image serves them all.
@@ -18,5 +21,11 @@ enum class FilmPattern(val label: String, val file: String) {
         private val FACE_TO_IMAGE = Rigid(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0), DoubleArray(3))
 
         fun faceToWorld(imageToWorld: Rigid): Rigid = imageToWorld * FACE_TO_IMAGE
+
+        /** An image as the system takes it: ARGB_8888, at its own size. */
+        fun asIs() = BitmapFactory.Options().apply {
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
     }
 }

@@ -36,6 +36,7 @@ class FilmPatternTest {
 
     private companion object {
         const val EPS = 1e-9
+        const val OWN = 2
     }
 
     @Test
@@ -49,9 +50,20 @@ class FilmPatternTest {
     }
 
     @Test
+    fun `the user's own film is the puck's, and stays it`() {
+        val starry = FilmPattern.STARRY.ordinal
+        val terrazzo = FilmPattern.TERRAZZO.ordinal
+        assertEquals(OWN, PatternTracker.puckFilm(listOf(terrazzo, OWN), followed = null))
+        assertEquals("instead of the cover's", OWN, PatternTracker.puckFilm(listOf(terrazzo, OWN), followed = terrazzo))
+        assertEquals("another in view", OWN, PatternTracker.puckFilm(listOf(starry, OWN), followed = OWN))
+        assertEquals("hidden", null, PatternTracker.puckFilm(listOf(starry, terrazzo), followed = OWN))
+    }
+
+    @Test
     fun `the terrazzo film is a cover's only beside the starry one`() {
         assertEquals(FilmPattern.TERRAZZO.ordinal, PatternTracker.coverFilm(FilmPattern.STARRY.ordinal))
         assertEquals(null, PatternTracker.coverFilm(FilmPattern.TERRAZZO.ordinal))
+        assertEquals("beside the user's own too", FilmPattern.TERRAZZO.ordinal, PatternTracker.coverFilm(2))
         assertEquals(null, PatternTracker.coverFilm(null))
     }
 }

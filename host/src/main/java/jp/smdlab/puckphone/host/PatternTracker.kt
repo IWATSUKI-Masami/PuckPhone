@@ -18,12 +18,16 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
- * Finds the puck by its pattern film ([FilmPattern]) with the system's own image tracking: no camera and no
+ * Finds the puck by its pattern film ([FilmPattern], or one of the user's own, [CustomPatterns]) with the system's own image tracking: no camera and no
  * calibration in the app. On the main thread.
  */
 class PatternTracker(private val context: Context, private val log: (String) -> Unit) {
-    /** Made once: the images do not change while the app runs. */
-    private var images: AugmentedImageDatabase? = null
+    /** The images looked for: [labels] by their index, and which of the user's own ([customs]) they were made with. */
+    private class Images(val database: AugmentedImageDatabase, val labels: List<String>, val customs: List<String>)
+
+    private val custom = CustomPatterns(context)
+    /** Made again only when the user's own patterns have changed. */
+    private var images: Images? = null
     private var session: Session? = null
     /** Subscribed to once for a session: a subscription lives as long as the session. */
     private var found: StateFlow<Collection<AugmentedImage>>? = null
@@ -42,14 +46,20 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
      * when it has a new pose too. Until cancelled; returns, having said why, when it cannot start.
      */
     suspend fun follow(s: Session, onFace: (Rigid, Int, Boolean, cover: Rigid?) -> Unit) {
-        val database = images ?: load()?.also { images = it } ?: return
-        if (!configure(s, database)) return
+        var changes = CustomPatterns.changes.get()
+        if (!lookFor(s)) return
         val tracked = found?.takeIf { session === s } ?: AugmentedImage.subscribe(s).also { found = it; session = s }
-        followed = null
-        resetCounts()
-        log("追跡：パックの絵柄を探す（OS の画像追跡：${FilmPattern.entries.joinToString { it.label }}）")
+        startOver()
         while (true) {
             awaitFrame()
+            // The user's own were changed in the other window while this one kept running
+            val changesNow = CustomPatterns.changes.get()
+            if (changesNow != changes) {
+                changes = changesNow
+                if (!lookFor(s)) return
+                startOver()
+                continue
+            }
             val all = tracked.value.map { it.state.value }
             val states = all.filter { it.trackingState == TrackingState.TRACKING }
             val film = puckFilm(states.map { it.index }, followed)?.let { index -> states.first { it.index == index } }
@@ -69,21 +79,65 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         }
     }
 
+    private fun startOver() {
+        followed = null
+        lastSeen = null
+        lastCover = null
+        resetCounts()
+        log("追跡：パックの絵柄を探す（OS の画像追跡：${images?.labels?.joinToString()}）")
+    }
+
+    /** Has the system look for the patterns there are now; false, having said why, when it cannot. */
+    private suspend fun lookFor(s: Session): Boolean {
+        val loaded = load() ?: return false
+        if (configure(s, loaded.database)) {
+            images = loaded
+            return true
+        }
+        // Perhaps one of the user's own images is refused: the app's two must work all the same
+        if (loaded.customs.isEmpty()) return false
+        log("追跡：登録した絵柄なしでやり直す")
+        val own = make(emptyList()) ?: return false
+        if (!configure(s, own.database)) return false
+        CustomPatterns.refused = loaded.customs.toSet()
+        images = Images(own.database, own.labels, loaded.customs) // not tried again until they change
+        return true
+    }
+
     /** Turns the system's image tracking off (it costs power). */
     fun stop(s: Session) {
         if (s.config.augmentedImageDatabase == null) return
         runCatching { s.configure(s.config.copy(augmentedImageDatabase = null)) }.onFailure { log("追跡：画像追跡を止められない: $it") }
     }
 
-    private suspend fun load(): AugmentedImageDatabase? = try {
+    private suspend fun load(): Images? {
+        val entries = withContext(Dispatchers.IO) { custom.list() }
+        return images?.takeIf { it.customs == entries.map(CustomPatterns.Entry::id) } ?: make(entries)
+    }
+
+    private suspend fun make(customs: List<CustomPatterns.Entry>): Images? = try {
         withContext(Dispatchers.IO) {
-            AugmentedImageDatabase().apply {
-                for (film in FilmPattern.entries) {
-                    // DYNAMIC: the film moves with the puck
-                    val index = addAugmentedImageDatabaseEntry(AugmentedImageDatabaseEntryMode.DYNAMIC, bitmapOf(film), FilmPattern.IMAGE_WIDTH_M)
-                    check(index == film.ordinal) { "${film.file} got index $index" }
-                }
+            val database = AugmentedImageDatabase()
+            val labels = mutableListOf<String>()
+            for (film in FilmPattern.entries) {
+                val index = database.add(bitmapOf(film))
+                check(index == film.ordinal) { "${film.file} got index $index" }
+                labels += film.label
             }
+            val refused = mutableSetOf<String>()
+            for (entry in customs) {
+                val index = try {
+                    database.add(CustomPatterns.read(entry))
+                } catch (e: Exception) {
+                    log("追跡：「${entry.label}」は登録できない: $e")
+                    refused += entry.id
+                    continue
+                }
+                check(index == labels.size) { "${entry.label} got index $index" }
+                labels += entry.label
+            }
+            CustomPatterns.refused = refused
+            Images(database, labels, customs.map(CustomPatterns.Entry::id))
         }
     } catch (e: CancellationException) {
         throw e
@@ -92,15 +146,13 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         null
     }
 
-    /** As the system takes it: ARGB_8888, at its own size. */
-    private fun bitmapOf(film: FilmPattern): Bitmap {
-        val options = BitmapFactory.Options().apply {
-            inScaled = false
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return context.assets.open(film.file).use { BitmapFactory.decodeStream(it, null, options) }
+    /** DYNAMIC: the film moves with the puck. */
+    private fun AugmentedImageDatabase.add(image: Bitmap): Int =
+        addAugmentedImageDatabaseEntry(AugmentedImageDatabaseEntryMode.DYNAMIC, image, FilmPattern.IMAGE_WIDTH_M)
+
+    private fun bitmapOf(film: FilmPattern): Bitmap =
+        context.assets.open(film.file).use { BitmapFactory.decodeStream(it, null, FilmPattern.asIs()) }
             ?: throw IOException("${film.file} is not an image")
-    }
 
     private fun configure(s: Session, database: AugmentedImageDatabase): Boolean {
         val configured = runCatching { s.configure(s.config.copy(augmentedImageDatabase = database)) }
@@ -128,7 +180,7 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         val now = SystemClock.uptimeMillis()
         val elapsed = now - lastLogMs
         if (elapsed < PuckFollower.LOG_EVERY_MS) return
-        val film = followed?.let { FilmPattern.entries.getOrNull(it)?.label }
+        val film = followed?.let { images?.labels?.getOrNull(it) }
         log("追跡：%d/%d フレームで見つけた（%s、更新 %.0f 回/秒、OS から %s）".format(seenFrames, frames, film ?: "絵柄はまだ見えない",
             newPoses * MS_PER_S / elapsed, if (all.isEmpty()) "0 枚" else all.joinToString { "${it.index}:${it.trackingState}" }))
         resetCounts()
@@ -139,15 +191,17 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         private const val MS_PER_S = 1000.0
 
         /**
-         * Which of the films in view is the puck's. The starry one, when there: the other may be a folio cover's. Once
-         * it was followed no other takes its place, or the screen would jump to the cover while the puck is hidden.
+         * Which of the films in view is the puck's. Any but the terrazzo one, when there: that may be a folio cover's.
+         * Once such a one was followed no other takes its place, or the screen would jump to the cover, or to another
+         * thing with a pattern, while the puck is hidden.
          */
         fun puckFilm(inView: List<Int>, followed: Int?): Int? {
-            val starry = FilmPattern.STARRY.ordinal
-            return if (starry in inView || followed == starry) starry.takeIf { it in inView } else inView.firstOrNull()
+            val terrazzo = FilmPattern.TERRAZZO.ordinal
+            if (followed != null && followed != terrazzo) return followed.takeIf { it in inView }
+            return inView.filter { it != terrazzo }.minOrNull() ?: inView.firstOrNull()
         }
 
-        /** The film on a folio cover's inside, while [puck] is the puck's: the terrazzo one beside the starry one. */
-        fun coverFilm(puck: Int?): Int? = FilmPattern.TERRAZZO.ordinal.takeIf { puck == FilmPattern.STARRY.ordinal }
+        /** The film on a folio cover's inside, while [puck] is the puck's: the terrazzo one beside any other. */
+        fun coverFilm(puck: Int?): Int? = FilmPattern.TERRAZZO.ordinal.takeIf { puck != null && puck != it }
     }
 }

@@ -685,6 +685,7 @@ class MainActivity : ComponentActivity() {
                 log("follow puck: $following")
             })
             addView(button("Film") { switchFilm() })
+            addView(button("My patterns") { startActivity(Intent(context, PatternActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
             addView(button("Assist") { log("追跡の補助：${follower.nextAssist()}") })
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
