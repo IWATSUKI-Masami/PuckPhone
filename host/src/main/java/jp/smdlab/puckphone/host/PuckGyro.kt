@@ -42,6 +42,9 @@ class PuckGyro(context: Context, private val log: (String) -> Unit) : SensorEven
 
     fun now(): Rigid? = history.at(SystemClock.elapsedRealtimeNanos())
 
+    /** As [now], or a little older when samples are held up: where a stale turn is better than none. */
+    fun newest(): Rigid? = history.newest(SystemClock.elapsedRealtimeNanos(), MAX_AGE_NANOS)
+
     override fun onSensorChanged(event: SensorEvent) {
         val q = FloatArray(4)
         SensorManager.getQuaternionFromVector(q, event.values) // w first
@@ -55,5 +58,6 @@ class PuckGyro(context: Context, private val log: (String) -> Unit) : SensorEven
         /** 100 a second: no permission is needed up to 200. */
         const val PERIOD_US = 10_000
         const val MAX_GAP_NANOS = 30_000_000L
+        const val MAX_AGE_NANOS = 200_000_000L
     }
 }

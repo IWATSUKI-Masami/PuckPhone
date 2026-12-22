@@ -3,6 +3,7 @@
     python tools/make_puck_film.py docs/PuckPhone_Film_A4.pdf
     python tools/make_puck_film.py back docs/PuckPhone_Film_Back_A4.pdf    # the back face (a trial)
     python tools/make_puck_film.py folio docs/PuckPhone_Film_Folio_A4.pdf  # a folio case's cover (a trial)
+    python tools/make_puck_film.py spread docs/PuckPhone_Film_Spread_A4.pdf  # patterns for the puck and a folio's cover
 
 The face is tiled with ArUco markers, as large and as many as fit: a thumb on the trackpad hides
 only a few, the pose is solved from every corner in view (as a board), and the dark film makes the
@@ -24,6 +25,8 @@ TekkyuAR's boxes (ids 0..23) alike; the ids here never overlap those.
   Folio (a separate sheet, a trial of a book-style case): the cover's inside, 2 x 4 markers of 24 mm,
   ids 88..95. Opened beside the puck it is a second screen, and its pose against the puck's gives the
   opening angle. The cover's outside is the back film (ids 80..87), which faces out when closed.
+  Spread (a separate sheet): the puck's film (starry) beside a folio cover's inside (terrazzo), as they lie
+  when opened, and a spare for the puck. The system tells the two patterns apart; no ArUco.
 Ids run left to right, top to bottom, with the "TOP" mark (above the outline) up.
 Only the trackpad size (about 58 x 131 mm) is known, so the sheet has sizes to choose from.
 Everything is vector, so it prints sharp at 100 %.
@@ -186,6 +189,7 @@ BACK = Tiling(columns=2, rows=4, size=24.0, first_id=80)
 BACK_STRIP = Tiling(columns=2, rows=2, size=24.0, first_id=80)
 BACK_SIZES = ((60, 133), (63, 138), (66, 143))
 BACK_CORNER_RADIUS_MM = 8.0
+PATTERNS_BY_NAME = {p.name: p for p in PATTERNS}
 FLAP = Tiling(columns=2, rows=4, size=24.0, first_id=88)
 # MANY's corners and centre, numbered in the order to touch them
 TOUCH_POINTS = {50: 1, 52: 2, 60: 3, 68: 4, 70: 5}
@@ -306,6 +310,34 @@ def page_folio() -> Page:
     return page
 
 
+def page_spread() -> Page:
+    cover, puck = PATTERNS_BY_NAME["terrazzo"], PATTERNS_BY_NAME["starry"]
+    page = Page()
+    page.text(12, 12, 11, "PuckPhone film - spread: the folio cover's inside (left) and the puck (right), as they lie when opened.")
+    page.text(12, 17, 8, "Whole-face patterns, tracked by the glasses' system. Cut on the dashed lines. No ArUco, no calibration.")
+    pieces = ((cover, 60, 133, "1. Cover, inside"), (puck, 58, 131, "2. Puck, trackpad face"), (puck, 58, 131, "3. Spare for the puck"))
+    x = 9.0
+    for pattern, w, h, use in pieces:
+        page.patterned(x, 28, w, h, pattern)
+        page.rounded(x, 28, w, h, CORNER_RADIUS_MM)
+        page.text(x + w / 2 - 4, 26.5, 6.5, "TOP ^", grey=0.45)
+        page.text(x, 28 + h + 5, 8, use)
+        page.text(x, 28 + h + 9, 6.5, f"{w:g} x {h:g} mm, {pattern.name}", grey=0.45)
+        x += w + 8
+    assert x - 8 <= A4[0] - 6, "the spread does not fit across the page"
+    page.scale_bar(12, 184)
+    lines = [
+        "Puck: stick 2 on the trackpad face, TOP to the same end as the film it replaces.",
+        "Cover: stick 1 on a stiff card (about 1 mm, the size of the puck's back), TOP to the same end as the puck's.",
+        "Hinge the card to the puck's LEFT long edge with tape, 1 facing the puck's face when closed.",
+        "Leave a gap at the hinge as wide as the puck is thick, so it closes flat.",
+        "Do not swap the two patterns: the starry one is the puck's.",
+    ]
+    for i, s in enumerate(lines):
+        page.text(12, 197 + 6 * i, 9, s)
+    return page
+
+
 def page_pattern(pattern: Pattern) -> Page:
     page = Page()
     page.text(12, 12, 11, f"PuckPhone film - original pattern, no ArUco: {pattern.title}.")
@@ -360,8 +392,9 @@ if __name__ == "__main__":
     # 4x4_100 must extend 4x4_50, so TekkyuAR's detector and ids stay valid
     small = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     assert (DICTIONARY.bytesList[:50] == small.bytesList).all()
-    if sys.argv[1] in ("back", "folio"):
-        write_pdf(sys.argv[2], [page_back() if sys.argv[1] == "back" else page_folio()])
+    sheets = {"back": page_back, "folio": page_folio, "spread": page_spread}
+    if sys.argv[1] in sheets:
+        write_pdf(sys.argv[2], [sheets[sys.argv[1]]()])
         print(sys.argv[2])
     else:
         write_pdf(sys.argv[1], [page_main(), page_many(), page_touch(), *map(page_pattern, PATTERNS)])

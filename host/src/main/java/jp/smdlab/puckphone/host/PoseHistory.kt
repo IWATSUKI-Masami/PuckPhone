@@ -40,6 +40,11 @@ class PoseHistory(private val maxGapNanos: Long = MAX_GAP_NANOS) {
         return between(before.pose, after.pose, part)
     }
 
+    /** The newest pose, if it is no older than [maxAgeNanos] at [timeNanos]. */
+    @Synchronized
+    fun newest(timeNanos: Long, maxAgeNanos: Long): Rigid? =
+        samples.lastOrNull()?.takeIf { timeNanos - it.timeNanos <= maxAgeNanos }?.pose
+
     companion object {
         const val KEPT_NANOS = 1_000_000_000L
         const val MAX_GAP_NANOS = 100_000_000L

@@ -76,4 +76,14 @@ class PoseHistoryTest {
         h.clear()
         assertNull(h.at(2000 * ms))
     }
+
+    @Test
+    fun `the newest pose is given until it is too old`() {
+        val history = PoseHistory(maxGapNanos = 30)
+        val pose = Rigid.fromQuaternion(0.0, 0.0, 0.0, 1.0, doubleArrayOf(1.0, 0.0, 0.0))
+        assertNull(history.newest(0, maxAgeNanos = 200))
+        history.add(1000, pose)
+        assertEquals(pose, history.newest(1200, maxAgeNanos = 200))
+        assertNull(history.newest(1201, maxAgeNanos = 200))
+    }
 }

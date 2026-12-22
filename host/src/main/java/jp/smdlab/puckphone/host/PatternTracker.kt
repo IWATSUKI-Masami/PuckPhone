@@ -44,14 +44,14 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         val database = images ?: load()?.also { images = it } ?: return
         if (!configure(s, database)) return
         val tracked = found?.takeIf { session === s } ?: AugmentedImage.subscribe(s).also { found = it; session = s }
+        followed = null
         resetCounts()
         log("追跡：パックの絵柄を探す（OS の画像追跡：${FilmPattern.entries.joinToString { it.label }}）")
         while (true) {
             awaitFrame()
             val all = tracked.value.map { it.state.value }
             val states = all.filter { it.trackingState == TrackingState.TRACKING }
-            // Two films in view: the one followed so far stays the puck's
-            val film = states.firstOrNull { it.index == followed } ?: states.firstOrNull()
+            val film = puckFilm(states.map { it.index }, followed)?.let { index -> states.first { it.index == index } }
             val image = film?.centerPose?.toRigid()
             val isNew = image != null && (film.index != followed || !image.isSameAs(lastSeen))
             if (image != null) {
@@ -131,5 +131,14 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
     companion object {
         const val PERMISSION = "android.permission.SCENE_UNDERSTANDING_COARSE"
         private const val MS_PER_S = 1000.0
+
+        /**
+         * Which of the films in view is the puck's. The starry one, when there: the other may be a folio cover's. Once
+         * it was followed no other takes its place, or the screen would jump to the cover while the puck is hidden.
+         */
+        fun puckFilm(inView: List<Int>, followed: Int?): Int? {
+            val starry = FilmPattern.STARRY.ordinal
+            return if (starry in inView || followed == starry) starry.takeIf { it in inView } else inView.firstOrNull()
+        }
     }
 }

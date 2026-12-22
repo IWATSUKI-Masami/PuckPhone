@@ -37,4 +37,14 @@ class FilmPatternTest {
     private companion object {
         const val EPS = 1e-9
     }
+
+    @Test
+    fun `the starry film is the puck's, and no cover takes its place`() {
+        val starry = FilmPattern.STARRY.ordinal
+        val terrazzo = FilmPattern.TERRAZZO.ordinal
+        assertEquals(starry, PatternTracker.puckFilm(listOf(terrazzo, starry), followed = terrazzo))
+        assertEquals(null, PatternTracker.puckFilm(listOf(terrazzo), followed = starry))
+        assertEquals(terrazzo, PatternTracker.puckFilm(listOf(terrazzo), followed = null))
+        assertEquals(null, PatternTracker.puckFilm(emptyList(), followed = null))
+    }
 }
