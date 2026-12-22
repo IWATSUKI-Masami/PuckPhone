@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
      * pointer only by how far the finger slides); none while aligning or with no fingertip near the face.
      */
     private fun pointFingerCursor() {
-        val onPuck = follower.latest()
+        val onPuck = follower.latestForFinger()
         val at = if (onPuck == null || !following || alignGuide.guide != null) null else {
             val worldToHead = onPuck.headToWorld.inverse()
             val hands = fingertips.handsInWorld().map { (tip, palm) -> worldToHead.apply(tip) to palm?.let(worldToHead::apply) }
@@ -675,7 +675,7 @@ class MainActivity : ComponentActivity() {
                 log("follow puck: $following")
             })
             addView(button("Film") { switchFilm() })
-            addView(button("Assist") { log("追跡の補助：${follower.nextAssist().label}") })
+            addView(button("Assist") { log("追跡の補助：${follower.nextAssist()}") })
             addView(button("Align by finger") { toggleFingerAlign() })
             addView(button("Pad map") { togglePadMap() })
             addView(button("Clear align") {

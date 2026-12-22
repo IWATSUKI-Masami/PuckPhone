@@ -88,7 +88,27 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     @Volatile var assist = Assist.GYRO
         private set
 
-    fun nextAssist(): Assist = Assist.entries[(assist.ordinal + 1) % Assist.entries.size].also { assist = it }
+    /**
+     * How far ahead a pattern film's pose is drawn, beyond the time since it arrived; to compare them on the device.
+     * The poses come about 90 ms late (2026-12-22, tools/pose_lag.py): 70 ms leaves the least over moving and stopping.
+     */
+    enum class Lead(val label: String, val ms: Long?) {
+        NONE("先読みなし", null),
+        MEDIUM("先読み 70 ms", 70),
+        LONG("先読み 100 ms", 100),
+    }
+
+    private var lead = Lead.MEDIUM
+
+    /** The next help for the film in use; its name. */
+    fun nextAssist(): String {
+        if (film == Film.PATTERN) {
+            lead = Lead.entries[(lead.ordinal + 1) % Lead.entries.size]
+            return lead.label
+        }
+        assist = Assist.entries[(assist.ordinal + 1) % Assist.entries.size]
+        return assist.label
+    }
 
     private val latestSeen = AtomicReference<OnPuck?>(null)
     private val head = AtomicReference<Rigid?>(null)
@@ -104,6 +124,11 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     private var upErrorDeg: Double? = null
     private var camera: PuckCamera? = null
     private val patterns = PatternTracker(activity, log)
+    /** On the main thread. */
+    private val patternLead = PoseLead()
+    /** Which pattern film [patternLead] is of. */
+    private var ledFilm: Int? = null
+    private val record = PoseRecord()
     private var session: Session? = null
     /** Loading OpenCV and the calibration (off the main thread), then starting; null when stopped. */
     private var startJob: Job? = null
@@ -144,13 +169,27 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     val isRunning: Boolean
         get() = startJob != null
 
-    /** Where the puck screen goes, if the puck was seen just now: turned on since then as its gyro says. */
+    /**
+     * Where the puck screen goes, if the puck was seen just now: turned on since then as its gyro says, or with a
+     * pattern film moved on as it went. On the main thread.
+     */
     fun latest(): OnPuck? {
         val seen = lastSeen() ?: return null
+        if (film == Film.PATTERN) {
+            val aheadMs = lead.ms ?: return seen
+            // From when it was last seen, not from now: once hidden, the screen must not go on by itself
+            return patternLead.at(seen.uptimeMs + aheadMs)?.let(seen::movedTo) ?: seen
+        }
         val then = seen.gyro?.takeIf { assist == Assist.GYRO } ?: return seen
         val now = gyro.now() ?: return seen
         return seen.movedTo(GyroAxes.turned(seen.headToWorld * seen.faceToHead, then.sensorToFace, then.sensor, now))
     }
+
+    /**
+     * The puck to compare a fingertip with: a pattern film's as seen, since a pose led ahead would press the screen
+     * against a finger that is not led; else [latest].
+     */
+    fun latestForFinger(): OnPuck? = if (film == Film.PATTERN) lastSeen() else latest()
 
     /** As the camera last saw the puck, if just now, with nothing added: for measuring. */
     fun lastMeasured(): OnPuck? = lastSeen()?.let { it.byCamera ?: it }
@@ -172,6 +211,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         if (startJob != null) return
         this.session = session
         if (film == Film.PATTERN) {
+            if (record.isOn) gyro.start()
             begin {
                 if (followHead(session)) patterns.follow(session, ::onFace)
                 stop() // it returns only when it cannot start
@@ -214,6 +254,7 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
         session?.let(patterns::stop)
         session = null
         latestSeen.set(null)
+        patternLead.clear()
         setHead(null)
         if (wasRunning) log("追跡：止めた")
     }
@@ -266,11 +307,17 @@ class PuckFollower(private val activity: ComponentActivity, private val log: (St
     }
 
     /** The system sees the pattern film in this frame: on the main thread. */
-    private fun onFace(faceToWorld: Rigid) {
+    private fun onFace(faceToWorld: Rigid, film: Int, isNew: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        // From one film to another is no movement of the puck
+        if (film != ledFilm) patternLead.clear()
+        ledFilm = film
+        if (isNew) patternLead.add(now, faceToWorld)
+        if (record.isOn) record.add(now, isNew, faceToWorld, gyro.now())
         val headToWorld = head.get() ?: return
         val faceToHead = headToWorld.inverse() * faceToWorld
         latestSeen.set(OnPuck(faceToWorld * PANEL_TO_FACE, faceToHead * PANEL_TO_FACE, faceToHead, headToWorld,
-            (PuckFilm.FACE_WIDTH_MM / MM_PER_M).toFloat(), markers = 0, SystemClock.uptimeMillis()))
+            (PuckFilm.FACE_WIDTH_MM / MM_PER_M).toFloat(), markers = 0, now))
     }
 
     /** On the camera thread. [taken]: when, as elapsed realtime; null when not known. */

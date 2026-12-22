@@ -36,10 +36,11 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
     private var lastSeen: Rigid? = null
 
     /**
-     * Gives [onFace] the puck's face in the world (perception space) every frame it is tracked, until cancelled;
+     * Gives [onFace] the puck's face in the world (perception space) every frame it is tracked, by which film
+     * (its index), and whether the system has a new pose or repeats its last, until cancelled;
      * returns, having said why, when it cannot start.
      */
-    suspend fun follow(s: Session, onFace: (Rigid) -> Unit) {
+    suspend fun follow(s: Session, onFace: (Rigid, Int, Boolean) -> Unit) {
         val database = images ?: load()?.also { images = it } ?: return
         if (!configure(s, database)) return
         val tracked = found?.takeIf { session === s } ?: AugmentedImage.subscribe(s).also { found = it; session = s }
@@ -52,11 +53,13 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
             // Two films in view: the one followed so far stays the puck's
             val film = states.firstOrNull { it.index == followed } ?: states.firstOrNull()
             val image = film?.centerPose?.toRigid()
+            val isNew = image != null && (film.index != followed || !image.isSameAs(lastSeen))
             if (image != null) {
                 followed = film.index
-                onFace(FilmPattern.faceToWorld(image))
+                onFace(FilmPattern.faceToWorld(image), film.index, isNew)
             }
-            count(image, all)
+            lastSeen = image
+            count(image != null, isNew, all)
         }
     }
 
@@ -101,6 +104,9 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
         return false
     }
 
+    private fun Rigid.isSameAs(other: Rigid?) =
+        other != null && translation.contentEquals(other.translation) && rotation.contentEquals(other.rotation)
+
     private fun resetCounts() {
         frames = 0
         seenFrames = 0
@@ -109,15 +115,10 @@ class PatternTracker(private val context: Context, private val log: (String) -> 
     }
 
     /** Every [PuckFollower.LOG_EVERY_MS]: how the tracking does. */
-    private fun count(image: Rigid?, all: List<AugmentedImage.State>) {
+    private fun count(isSeen: Boolean, isNew: Boolean, all: List<AugmentedImage.State>) {
         frames++
-        if (image != null) {
-            seenFrames++
-            val before = lastSeen
-            // The system repeats a pose until it has a new one
-            if (before == null || !before.translation.contentEquals(image.translation) || !before.rotation.contentEquals(image.rotation)) newPoses++
-        }
-        lastSeen = image
+        if (isSeen) seenFrames++
+        if (isNew) newPoses++
         val now = SystemClock.uptimeMillis()
         val elapsed = now - lastLogMs
         if (elapsed < PuckFollower.LOG_EVERY_MS) return
