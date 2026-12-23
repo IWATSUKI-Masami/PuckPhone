@@ -27,10 +27,9 @@ AURA の OS の画像追跡でパックを追って、その面にスマホの�
 | Android 版（Kotlin） | [sdk/README.ja.md](sdk/README.ja.md)、サンプルは `sample` | ソースから `./gradlew :sdk:publishToMavenLocal` |
 | Unity 版（Unity 6.6） | [unity/jp.smdlab.puckphone/README.ja.md](unity/jp.smdlab.puckphone/README.ja.md)、サンプル「Ball Tray」付き | Package Manager の **Install package from git URL** に `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
 
-**見られて困る情報を扱うアプリを作るときの注意**：PuckPhone の対応アプリは、PuckPhone 本体に頼まれて画面を渡す。
-いまの SDK は、頼んできたのが本当に PuckPhone 本体かどうかを確かめていない。そのため、AURA に悪意のあるアプリが入っていると、
-PuckPhone のふりをして、対応アプリの画面を表示させたり、操作したりできてしまう。
-パスワードや個人的なメモなどを扱うアプリは、この確認が SDK に入るまで作らないことを勧める。
+**画面を渡す相手の確認**：PuckPhone の対応アプリは、PuckPhone 本体に頼まれて画面を渡す。SDK 0.2.1 からは、頼んできたのが
+PuckPhone 本体かどうかを確かめ、ほかのアプリには画面を渡さず、操作も受け付けない。古い SDK で作ったアプリは、ビルドし直すと有効になる。
+確かめているのはアプリの ID（パッケージ名）なので、PuckPhone が入っていない AURA に、同じ ID を名乗る偽物が入っている場合は見分けられない。
 
 ## 構想
 
@@ -121,7 +120,7 @@ Follow puck、Assist など）とログは「Tools」で出し入れする。
 
 ## デモアプリの中身（実機なしで単体テスト済み）
 
-`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh testDebugUnitTest`。demoapp 80 件、host 173 件、sdk 11 件、sample 5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
+`demoapp` には、実機がなくても PC で確かめられる部分を先に入れている（`./gradlew.sh testDebugUnitTest`。demoapp 80 件、host 173 件、sdk 18 件、sample 5 件）。画面は、ふつうの Android スマホにデモアプリだけを入れると試せる（スマホの傾きが重力の代わり）。
 
 | パッケージ | 中身 |
 |---|---|

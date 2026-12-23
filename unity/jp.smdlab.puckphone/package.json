@@ -1,6 +1,6 @@
 {
   "name": "jp.smdlab.puckphone",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "displayName": "PuckPhone SDK",
   "description": "Makes a Unity app whose screens are drawn on the XREAL AURA compute puck and in space by the PuckPhone host.",
   "unity": "6000.6",

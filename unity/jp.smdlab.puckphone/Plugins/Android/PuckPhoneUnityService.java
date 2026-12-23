@@ -24,6 +24,8 @@ import android.widget.FrameLayout;
 import com.unity3d.player.IUnityPlayerLifecycleEvents;
 import com.unity3d.player.UnityPlayerForActivityOrService;
 
+import java.util.Arrays;
+
 /**
  * The Unity app's side of the PuckPhone protocol: runs the Unity player in a service, without an activity, and
  * draws it into the host's windows. Unity's display 1 is the screen on the puck, display 2 the one in space and
@@ -36,6 +38,7 @@ public class PuckPhoneUnityService extends Service implements IUnityPlayerLifecy
     private static final String TAG = "PuckPhoneUnity";
 
     // The protocol, as in PuckPhoneProtocol.kt of the host
+    private static final String HOST_PACKAGE = "jp.smdlab.puckphone.host";
     private static final int MSG_ATTACH = 1;
     private static final int MSG_SURFACE_PACKAGE = 2;
     private static final int MSG_TOUCH = 3;
@@ -62,6 +65,8 @@ public class PuckPhoneUnityService extends Service implements IUnityPlayerLifecy
     private static volatile float[] state = {0f, 0f, 0f, 0f, 0f, NONE, NONE, NONE};
     private static volatile Messenger puckHost;
 
+    /** Who attached a screen, and is PuckPhone; -1 = nobody yet. */
+    private int hostUid = Process.INVALID_UID;
     private UnityPlayerForActivityOrService player;
     /** By role. */
     private final SurfaceControlViewHost[] windows = new SurfaceControlViewHost[3];
@@ -163,7 +168,24 @@ public class PuckPhoneUnityService extends Service implements IUnityPlayerLifecy
         Log.i(TAG, "player quit");
     }
 
+    /**
+     * Any app can bind the service, as it is exported; only PuckPhone is given the screens. As HostGate.kt of the
+     * Android SDK: the system tells who sent a message, and only one installed app can have PuckPhone's package name.
+     */
+    private boolean isFromPuckPhone(Message msg) {
+        if (msg.sendingUid == Process.INVALID_UID) return false;
+        if (msg.what != MSG_ATTACH) return msg.sendingUid == hostUid;
+        String[] packages = getPackageManager().getPackagesForUid(msg.sendingUid);
+        if (packages == null || !Arrays.asList(packages).contains(HOST_PACKAGE)) {
+            Log.w(TAG, "attach: refused, uid " + msg.sendingUid + " is not " + HOST_PACKAGE);
+            return false;
+        }
+        hostUid = msg.sendingUid;
+        return true;
+    }
+
     private boolean onMessage(Message msg) {
+        if (!isFromPuckPhone(msg)) return true;
         switch (msg.what) {
             case MSG_ATTACH:
                 attach(msg.getData(), msg.replyTo);

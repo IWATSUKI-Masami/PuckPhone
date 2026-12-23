@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     repositories { mavenLocal(); google(); mavenCentral() }
 }
 // app/build.gradle.kts
-dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.0") }
+dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.1") }
 ```
 
 ファイルで渡すなら、`./gradlew :sdk:assembleRelease` でできる `sdk/build/outputs/aar/sdk-release.aar` を
@@ -138,7 +138,7 @@ class PreviewActivity : PuckPhonePreviewActivity() {
 - Jetpack Compose の画面（`ComposeView`）は試していません。`Activity` がないので、そのままでは動かない見込みです。
 - アプリを閉じるか、別のアプリに切り替えると、サービスは終わります。残したいデータは自分で保存してください。
 - 同じ画面が作り直されることがあります。`createScreen` などは毎回新しい `View` を返し、アプリの状態は `View` ではなく `PuckPhoneApp` に持たせてください。
-- SDK は、画面を頼んできた相手が本当に PuckPhone 本体かどうかを、まだ確かめていません。サービスは `exported` なので、AURA に悪意のあるアプリが入っていると、PuckPhone のふりをして、アプリの画面を表示させたり、操作したりできてしまいます。パスワードや個人的なメモなどを扱うアプリは、この確認が入るまで作らないことをお勧めします。
+- 画面を渡す相手は PuckPhone 本体だけです（0.2.1 から）。ほかのアプリが頼んできても、画面を渡さず、操作も受け付けません。確かめているのはアプリの ID（パッケージ名）なので、PuckPhone が入っていない AURA に、同じ ID を名乗る偽物が入っている場合は見分けられません。
 
 ## ライセンス
 

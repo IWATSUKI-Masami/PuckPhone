@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     repositories { mavenLocal(); google(); mavenCentral() }
 }
 // app/build.gradle.kts
-dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.0") }
+dependencies { implementation("jp.smdlab.puckphone:sdk:0.2.1") }
 ```
 
 To pass it as a file, run `./gradlew :sdk:assembleRelease`, put `sdk/build/outputs/aar/sdk-release.aar` in `app/libs/`, and write
@@ -144,7 +144,7 @@ The screen's size in px, 3D models and showing things in space are not reproduce
 - Jetpack Compose screens (`ComposeView`) have not been tried. Without an `Activity` they are not expected to work as they are.
 - The service ends when the user closes the app or switches to another one. Save the data you want to keep.
 - The same screen may be made again. Return a new `View` from `createScreen` and the others each time, and keep the app's state in `PuckPhoneApp`, not in the `View`.
-- The SDK does not yet check that it is really PuckPhone asking for your screens. The service is `exported`, so a malicious app installed on the AURA could pretend to be PuckPhone, and show and operate your app's screens. Until the SDK has this check, we advise against making apps that handle passwords, private notes and the like.
+- Only PuckPhone is given your app's screens (since 0.2.1): other apps that ask get none, and their touches are ignored. The check is by app ID (package name), so on an AURA without PuckPhone, it cannot tell a fake app that has taken the same ID.
 
 ## License
 

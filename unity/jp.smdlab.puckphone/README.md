@@ -80,4 +80,4 @@ For `ShowModel`'s `glb`, rename the `.glb` file to `name.glb.bytes`, import it a
   so on) cannot be used. To get permissions, build once with Open On Puck off, open the app and grant them; they stay when you install the next build over it.
 - Closing the app or switching to another one ends the whole Unity process. Save the data you want to keep often. Coming back starts it from the beginning (about 3 seconds).
 - Do not enable XR plug-ins such as Android XR in this app.
-- The SDK does not yet check that it is really PuckPhone asking for your screens. A malicious app installed on the AURA could pretend to be PuckPhone, and show and operate your app's screens. Until the SDK has this check, we advise against making apps that handle passwords, private notes and the like.
+- Only PuckPhone is given your app's screens (since 0.2.1): other apps that ask get none, and their touches are ignored. The check is by app ID (package name), so on an AURA without PuckPhone, it cannot tell a fake app that has taken the same ID.

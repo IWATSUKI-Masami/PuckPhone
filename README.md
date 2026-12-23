@@ -29,10 +29,9 @@ Demo video (Japanese captions): https://youtu.be/vyUWZKZ6S4s
 | Android (Kotlin) | [sdk/README.md](sdk/README.md); the sample is `sample` | From source: `./gradlew :sdk:publishToMavenLocal` |
 | Unity (Unity 6.6) | [unity/jp.smdlab.puckphone/README.md](unity/jp.smdlab.puckphone/README.md), with the "Ball Tray" sample | In the Package Manager, **Install package from git URL**: `https://github.com/IWATSUKI-Masami/PuckPhone.git?path=/unity/jp.smdlab.puckphone` |
 
-**If your app handles private information:** a PuckPhone app hands over its screens when PuckPhone asks for them. The SDK does not yet
-check that it is really PuckPhone asking, so a malicious app installed on the AURA could pretend to be PuckPhone, and show and operate
-your app's screens.
-Until the SDK has this check, we advise against making apps that handle passwords, private notes and the like.
+**Who gets your app's screens:** a PuckPhone app hands over its screens when PuckPhone asks for them. Since SDK 0.2.1, the SDK checks that
+it is PuckPhone asking; other apps are given no screens, and their touches are ignored. Rebuild apps made with an older SDK to get this.
+The check is by app ID (package name), so on an AURA without PuckPhone, it cannot tell a fake app that has taken the same ID.
 
 ## The idea
 
@@ -122,7 +121,7 @@ The inside of a folio case's cover can hold one more screen, so that opening it 
 
 ## The demo apps
 
-The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 173, sdk 11, sample 5).
+The parts of `demoapp` that need no device have unit tests (`testDebugUnitTest`: demoapp 80, host 173, sdk 18, sample 5).
 The screens can be tried on an ordinary Android phone with only the demo app installed; the phone's tilt stands in for the puck's.
 
 | Package | Contents |

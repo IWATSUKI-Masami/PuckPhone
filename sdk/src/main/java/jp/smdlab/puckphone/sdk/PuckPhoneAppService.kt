@@ -20,6 +20,7 @@ import jp.smdlab.puckphone.sdk.PuckPhoneProtocol as P
  * The app's side of the PuckPhone protocol: draws [app]'s screens into the host's windows with
  * SurfaceControlViewHost and passes on the touches and the tilt the host sends.
  * A PuckPhone app is a service with the action [P.ACTION] that extends this class.
+ * Only PuckPhone is given the screens ([HostGate]).
  */
 abstract class PuckPhoneAppService : Service() {
 
@@ -31,8 +32,15 @@ abstract class PuckPhoneAppService : Service() {
     /** By role: [P.ROLE_PUCK], [P.ROLE_SPACE], [P.ROLE_COVER]. */
     private val shown = mutableMapOf<Int, Shown>()
 
+    private val gate = HostGate { uid -> packageManager.getPackagesForUid(uid).orEmpty().toList() }
+
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
+            if (!gate.lets(msg.what, msg.sendingUid)) {
+                // A stranger could fill the log with its touches
+                if (msg.what == P.MSG_ATTACH) Log.w(TAG, "attach: refused, uid ${msg.sendingUid} is not ${P.HOST_PACKAGE}")
+                return
+            }
             when (msg.what) {
                 P.MSG_ATTACH -> attach(msg.data, msg.replyTo)
                 P.MSG_TOUCH -> touch(msg.data)
